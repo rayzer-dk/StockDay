@@ -1,0 +1,1 @@
+0.1.2: 31 Kotlin core checks passed locally. Android compilation, lint, APK signing verification and device tests not run locally.
