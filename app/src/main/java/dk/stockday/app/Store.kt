@@ -12,7 +12,7 @@ class Store(context: Context) {
     private fun JSONObject.str(vararg keys:String):String=keys.firstNotNullOfOrNull{ k -> if(isNull(k)) null else optString(k).takeIf{it.isNotBlank()} }.orEmpty()
     private fun asset(o:JSONObject, defaultList:String):Asset? {
         val symbol=Core.symbol(o.str("symbol","ticker","code"))?:return null
-        return Asset(symbol,o.str("name","company","shortName"),o.str("list","type").takeIf{it.isNotBlank()}?.let(Core::list)?:defaultList,o.num("shares","quantity","qty"),o.num("cost","buyPrice","purchasePrice","averagePrice","avgPrice"),o.optBoolean("widget",o.optBoolean("showInWidget",true)),o.has("widget")||o.has("showInWidget"))
+        return Asset(symbol,o.str("name","company","shortName"),o.str("list","type").takeIf{it.isNotBlank()}?.let(Core::list)?:if(o.has("watch")) { if(o.optBoolean("watch")) "watch" else "portfolio" } else defaultList,o.num("shares","quantity","qty"),o.num("cost","buyPrice","purchasePrice","averagePrice","avgPrice","buy"),o.str("widget","showInWidget").lowercase(java.util.Locale.ROOT) !in setOf("false","no","0"),o.has("widget")||o.has("showInWidget"),o.str("currency","quoteCurrency"))
     }
     fun parseImport(raw:String,defaultList:String):List<Asset>{
         val text=raw.removePrefix("\uFEFF").trim(); if(!text.startsWith("[")&&!text.startsWith("{"))return Core.parseCsv(text,defaultList)
@@ -22,10 +22,11 @@ class Store(context: Context) {
         return if(out.isEmpty())listOfNotNull(asset(root,defaultList)) else out
     }
     fun assets():List<Asset> = synchronized(lock){val a=array(prefs.getString("assets",null));(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{o->asset(o,"watch")}}}
-    private fun saveAssets(a:List<Asset>){val arr=JSONArray();a.forEach{arr.put(JSONObject().put("symbol",it.symbol).put("name",it.name).put("list",it.list).put("shares",it.shares?:JSONObject.NULL).put("cost",it.cost?:JSONObject.NULL).put("widget",it.widget))};prefs.edit().putString("assets",arr.toString()).apply()}
+    private fun saveAssets(a:List<Asset>){val arr=JSONArray();a.forEach{arr.put(JSONObject().put("symbol",it.symbol).put("name",it.name).put("list",it.list).put("shares",it.shares?:JSONObject.NULL).put("cost",it.cost?:JSONObject.NULL).put("widget",it.widget).put("currency",it.currency))};prefs.edit().putString("assets",arr.toString()).apply()}
     fun upsert(a:Asset)=synchronized(lock){saveAssets(Core.merge(assets(),listOf(a)))}
     fun replace(a:Asset)=synchronized(lock){saveAssets(Core.merge(assets().filterNot{it.symbol==a.symbol&&it.list==a.list},listOf(a)))}
     fun remove(a:Asset)=synchronized(lock){saveAssets(assets().filterNot{it.symbol==a.symbol&&it.list==a.list})}
+    fun setWidgets(kind:String, enabled:Boolean)=synchronized(lock){saveAssets(assets().map{if(it.list==kind)it.copy(widget=enabled) else it})}
     fun importAssets(a:List<Asset>):Int=synchronized(lock){val old=assets();val merged=Core.merge(old,a);saveAssets(merged);merged.size-old.size}
     private fun json(q:Quote)=JSONObject().put("symbol",q.symbol).put("name",q.name).put("price",q.price).put("previous",q.previous?:JSONObject.NULL).put("currency",q.currency).put("time",q.time).put("fetched",q.fetched).put("history",JSONArray(q.history))
     private fun decode(o:JSONObject):Quote? {val sym=Core.symbol(o.optString("symbol"))?:return null;val price=o.num("price")?:return null;val h=o.optJSONArray("history")?:JSONArray();return Quote(sym,o.optString("name"),price,o.num("previous"),o.optString("currency"),o.optLong("time"),o.optLong("fetched"),(0 until h.length()).mapNotNull{h.optDouble(it).takeIf(Double::isFinite)})}

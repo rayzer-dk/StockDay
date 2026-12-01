@@ -9,4 +9,6 @@ class CoreTest {
  @Test fun importKeepsWidgetSelection(){val a=Asset("AAPL",list="portfolio",widget=false);assertFalse(Core.merge(listOf(a),Core.parseCsv("ticker\nAAPL\n","portfolio")).single().widget);assertTrue(Core.merge(listOf(a),Core.parseCsv("ticker,widget\nAAPL,true\n","portfolio")).single().widget)}
  @Test fun staleQuote(){assertTrue(Core.stale(0,1000,15));assertFalse(Core.stale(1000,1801000,15));assertTrue(Core.stale(1000,1801001,15))}
  @Test fun partialRefresh(){assertEquals("Часть данных недоступна (2)",Core.refreshStatus(1,2,false));assertEquals("Источник недоступен",Core.refreshStatus(0,2,false))}
+
+    @org.junit.Test fun windowsBuyAndCurrency(){val x=Core.parseCsv("symbol,quantity,buy,currency\nABC,2,10,USD","portfolio").single();org.junit.Assert.assertEquals(10.0,x.cost!!,0.0);org.junit.Assert.assertEquals("USD",x.currency);org.junit.Assert.assertNull(Core.pnl(x,Quote("ABC","",12.0,10.0,"EUR",1,1)));org.junit.Assert.assertEquals(4.0,Core.pnl(x,Quote("ABC","",12.0,10.0,"USD",1,1))!!,0.0)}
 }

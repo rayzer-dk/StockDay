@@ -2,7 +2,7 @@ package dk.stockday.app
 
 import java.util.Locale
 
-data class Asset(val symbol: String, val name: String = "", val list: String = "watch", val shares: Double? = null, val cost: Double? = null, val widget: Boolean = true, val widgetSpecified: Boolean = true)
+data class Asset(val symbol: String, val name: String = "", val list: String = "watch", val shares: Double? = null, val cost: Double? = null, val widget: Boolean = true, val widgetSpecified: Boolean = true, val currency: String = "")
 data class Quote(val symbol: String, val name: String, val price: Double, val previous: Double?, val currency: String, val time: Long, val fetched: Long, val history: List<Double> = emptyList()) {
     val percent: Double? get() = previous?.takeIf { it.isFinite() && it > 0 }?.let { (price / it - 1) * 100 }?.takeIf { it.isFinite() }
 }
@@ -18,7 +18,7 @@ object Core {
             val normalized = a.copy(symbol=ticker, list=kind, shares=a.shares?.takeIf { it.isFinite() && it >= 0 }, cost=a.cost?.takeIf { it.isFinite() && it >= 0 })
             val key = ticker to kind
             val existing = out[key]
-            out[key] = if (existing == null) normalized.copy(widgetSpecified=true) else normalized.copy(name=normalized.name.ifBlank { existing.name }, shares=normalized.shares ?: existing.shares, cost=normalized.cost ?: existing.cost, widget=if(normalized.widgetSpecified) normalized.widget else existing.widget, widgetSpecified=true)
+            out[key] = if (existing == null) normalized.copy(widgetSpecified=true) else normalized.copy(name=normalized.name.ifBlank { existing.name }, shares=normalized.shares ?: existing.shares, cost=normalized.cost ?: existing.cost, widget=if(normalized.widgetSpecified) normalized.widget else existing.widget, widgetSpecified=true, currency=normalized.currency.ifBlank { existing.currency })
         }
         return out.values.toList()
     }
@@ -30,7 +30,7 @@ object Core {
         success>0 -> "Обновлено"
         else -> "Нет акций"
     }
-    fun pnl(asset: Asset, quote: Quote): Double? = asset.shares?.takeIf { it.isFinite() && it >= 0 }?.let { n -> asset.cost?.takeIf { it.isFinite() && it >= 0 }?.let { c -> (quote.price-c)*n } }?.takeIf { it.isFinite() }
+    fun pnl(asset: Asset, quote: Quote): Double? = if(asset.currency.isNotBlank() && !asset.currency.equals(quote.currency,true)) null else asset.shares?.takeIf { it.isFinite() && it >= 0 }?.let { n -> asset.cost?.takeIf { it.isFinite() && it >= 0 }?.let { c -> (quote.price-c)*n } }?.takeIf { it.isFinite() }
     fun csvRows(input: String): List<List<String>> {
         val text=input.removePrefix("\uFEFF"); val first=text.lineSequence().firstOrNull().orEmpty()
         val sep=if (first.count { it==';' } > first.count { it==',' }) ';' else ','
@@ -53,11 +53,11 @@ object Core {
         return (if(hasHeader) rows.drop(1) else rows).mapNotNull{row ->
             fun get(vararg names:String):String? = names.firstNotNullOfOrNull { n -> header.indexOf(n).takeIf { it>=0 }?.let { row.getOrNull(it) } }
             val sym=symbol((if(hasHeader)get("symbol","ticker","тикер","code") else row.firstOrNull()).orEmpty())?:return@mapNotNull null
-            Asset(sym,if(hasHeader)get("name","company","название").orEmpty() else row.getOrNull(1).orEmpty(),if(hasHeader)get("list","type")?.takeIf{it.isNotBlank()}?.let(::list)?:defaultList else defaultList,if(hasHeader)number(get("shares","quantity","qty","количество")) else null,if(hasHeader)number(get("cost","buyprice","purchaseprice","averageprice","avgprice","цена")) else null, get("widget","showinwidget")?.trim()?.lowercase(Locale.ROOT) !in setOf("false","0","no"), !get("widget","showinwidget").isNullOrBlank())
+            Asset(sym,if(hasHeader)get("name","company","название").orEmpty() else row.getOrNull(1).orEmpty(),if(hasHeader)get("list","type")?.takeIf{it.isNotBlank()}?.let(::list)?:defaultList else defaultList,if(hasHeader)number(get("shares","quantity","qty","количество")) else null,if(hasHeader)number(get("cost","buyprice","purchaseprice","averageprice","avgprice","buy","цена")) else null, get("widget","showinwidget")?.trim()?.lowercase(Locale.ROOT) !in setOf("false","0","no"), !get("widget","showinwidget").isNullOrBlank(),get("currency","валюта").orEmpty())
         }
     }
     fun exportCsv(assets:List<Asset>):String {
         fun field(s:String):String="\""+s.replace("\"","\"\"")+"\""
-        return "symbol,name,list,shares,cost,widget\n"+assets.joinToString("\n"){a->listOf(a.symbol,a.name,a.list,a.shares?.toString().orEmpty(),a.cost?.toString().orEmpty(),a.widget.toString()).joinToString(","){field(it)}}+"\n"
+        return "symbol,name,list,shares,cost,widget,currency\n"+assets.joinToString("\n"){a->listOf(a.symbol,a.name,a.list,a.shares?.toString().orEmpty(),a.cost?.toString().orEmpty(),a.widget.toString(),a.currency).joinToString(","){field(it)}}+"\n"
     }
 }
