@@ -239,7 +239,7 @@ class MainActivity:AppCompatActivity(){
         }
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.stock?.let{it.bind(data[position-1]);return}
-            val child=if(position==0)header else label("Yahoo Finance · возможна задержка · StockDay 0.2.8",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))}
+            val child=if(position==0)header else label("Yahoo Finance · возможна задержка · StockDay 0.2.9",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))}
             if(holder.container.childCount==1&&holder.container.getChildAt(0)===child)return
             holder.container.removeAllViews()
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2))

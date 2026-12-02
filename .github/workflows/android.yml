@@ -30,17 +30,19 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verify icon consistency
+        run: python3 tests/icon_resources.py
       - name: Verify APK
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='19' versionName='0.2.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='20' versionName='0.2.9'"
           mkdir -p dist
-          cp "$APK" dist/StockDay_Android_v0.2.8.apk
-          cd dist && sha256sum StockDay_Android_v0.2.8.apk > SHA256SUMS.txt
+          cp "$APK" dist/StockDay_Android_v0.2.9.apk
+          cd dist && sha256sum StockDay_Android_v0.2.9.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: StockDay_Android_v0.2.8_APK
+          name: StockDay_Android_v0.2.9_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -63,7 +65,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: StockDay_Android_v0.2.8_APK
+          name: StockDay_Android_v0.2.9_APK
           path: dist
       - name: Android emulator API ${{ matrix.api }}
         shell: bash
@@ -110,10 +112,10 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
           adb shell input keyevent 82
-          adb install -r dist/StockDay_Android_v0.2.8.apk
+          adb install -r dist/StockDay_Android_v0.2.9.apk
           python3 tests/android17_smoke.py
           if [ "$API" = 35 ]; then
-            python3 tests/scroll_benchmark.py dist/StockDay_Android_v0.2.8.apk
+            python3 tests/scroll_benchmark.py dist/StockDay_Android_v0.2.9.apk
           fi
       - uses: actions/upload-artifact@v4
         if: always()
@@ -123,7 +125,7 @@ jobs:
 
   publish:
     needs: [build, android-smoke]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/android/v0.2.8'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/android/v0.2.9'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: StockDay_Android_v0.2.8_APK
+          name: StockDay_Android_v0.2.9_APK
           path: dist
       - name: Publish tested APK
         env:
@@ -139,8 +141,8 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
-          if gh release view android-v0.2.8 >/dev/null 2>&1; then
+          if gh release view android-v0.2.9 >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite"
             exit 1
           fi
-          gh release create android-v0.2.8 StockDay_Android_v0.2.8.apk SHA256SUMS.txt --target "${GITHUB_SHA}" --title "StockDay Android 0.2.8" --notes "Reusable stock cards, background list diff, cached data parsing and 270-stock scroll benchmark. Debug-signed APK; Android 35/36 smoke tests required. Android 37 tested only when SDK image available."
+          gh release create android-v0.2.9 StockDay_Android_v0.2.9.apk SHA256SUMS.txt --target "${GITHUB_SHA}" --title "StockDay Android 0.2.9" --notes "Combined bar and line chart icon for profit/loss and adaptive StockDay launcher icon with themed monochrome support. Performance optimizations retained. Debug-signed APK; Android 35/36 smoke tests required. Android 37 tested only when SDK image available."
