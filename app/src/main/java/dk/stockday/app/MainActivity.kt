@@ -239,7 +239,7 @@ class MainActivity:AppCompatActivity(){
         }
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.stock?.let{it.bind(data[position-1]);return}
-            val child=if(position==0)header else label("Yahoo Finance · возможна задержка · StockDay 0.3.0",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))}
+            val child=if(position==0)header else label("Yahoo Finance · возможна задержка · StockDay 0.3.1",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))}
             if(holder.container.childCount==1&&holder.container.getChildAt(0)===child)return
             holder.container.removeAllViews()
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2))
@@ -280,7 +280,7 @@ class MainActivity:AppCompatActivity(){
             purchaseRow.addView(purchase,LinearLayout.LayoutParams(0,-2,1f));left.addView(purchaseRow,LinearLayout.LayoutParams(-1,-2))
             weight(row,left)
             row.addView(trend,LinearLayout.LayoutParams(dp(if(resources.configuration.screenWidthDp>=360)36 else 28),dp(24)).apply{marginStart=dp(3);marginEnd=dp(4)})
-            for(v in listOf(price,movement,pnl))right.addView(v,LinearLayout.LayoutParams(-1,-2))
+            for(v in listOf(price,movement,pnl))right.addView(v,LinearLayout.LayoutParams(-2,-2).apply{gravity=Gravity.END})
             row.addView(right,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
             row.addView(action,LinearLayout.LayoutParams(dp(44),dp(44)))
             view.addView(row);view.addView(graphArea);view.addView(info);view.addView(badge)
@@ -514,8 +514,8 @@ class MainActivity:AppCompatActivity(){
         })
         d.setOnDismissListener{generation++;pending?.let{ui.removeCallbacks(it)};request?.cancel(true)}
     }
-    private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint()};wide(c,show)
-        val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);StockWidget.updateAll(this);Refresh.now(this);mode=kind;d.dismiss();render()};fillButton(save,accent,10);val saveTint=if(dark)bg else Color.WHITE
+    private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint();minHeight=dp(44)};wide(c,show,4);wide(c,label("При изменении отметки соответствующие виджеты будут показывать только отмеченные акции.",11,muted),12)
+        val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);if(item.widget!=updated.widget||existing==null&&updated.widget)StockWidget.applySelection(this,updated.list);StockWidget.updateAll(this);if(existing==null&&store.quotes().none{it.symbol==updated.symbol})Refresh.now(this);mode=kind;d.dismiss();render()};fillButton(save,accent,10);val saveTint=if(dark)bg else Color.WHITE
         save.setTextColor(saveTint);textIcon(save,R.drawable.lucide_check,saveTint,14)
         fun editorButton(v:MaterialButton,w:Float=1f){
             v.textSize=11f;v.maxLines=1;v.setPadding(dp(3),0,dp(3),0);v.iconSize=dp(14);v.iconPadding=dp(3)
@@ -527,17 +527,20 @@ class MainActivity:AppCompatActivity(){
             fillButton(remove,if(dark)color("#422E3B") else color("#F8E8EB"),10);remove.setTextColor(red);textIcon(remove,R.drawable.lucide_trash,red,14);editorButton(remove)
         }
         val close=button("Закрыть"){d.dismiss()};close.cornerRadius=dp(10);editorButton(close)
-        wide(c,actions)
+        c.addView(View(this),LinearLayout.LayoutParams(-1,dp(8)))
+        wide(c,actions,2)
     }
     private fun MaterialSwitch.buttonTint(){val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf());thumbTintList=ColorStateList(states,intArrayOf(accent,muted));trackTintList=ColorStateList(states,intArrayOf(if(dark)0xFF315D53.toInt() else 0xFFB4DED3.toInt(),if(dark)0xFF384957.toInt() else 0xFFD6DFE4.toInt()))}
     private fun widgetSettings(){
         val(d,c)=modal("Виджеты")
         val ids=StockWidget.ids(this)
-        val kinds=mapOf("portfolio" to "Портфель","watch" to "Наблюдение","all" to "Все акции","gainers" to "Рост","losers" to "Падение")
+        val kinds=mapOf("portfolio" to "Портфель","watch" to "Наблюдение","all" to "Все акции","marked" to "Отмеченные акции","gainers" to "Рост","losers" to "Падение")
         if(ids.isEmpty())wide(c,label("Добавьте StockDay на главный экран.",14,muted))
         for((i,id) in ids.withIndex()){
             val row=horizontal();val kind=store.prefs.getString("mode_$id","portfolio")
-            weight(row,label("${i+1}. ${kinds[kind]?: "Портфель"}",14,fg,true))
+            val selectedOnly=kind=="marked"||kind in setOf("portfolio","watch","all")&&!store.prefs.getBoolean("all_$id",true)
+            val count=WidgetRows.read(store,id).size
+            weight(row,label("${i+1}. ${kinds[kind]?: "Портфель"}"+(if(selectedOnly&&kind!="marked")" · отмеченные" else "")+" · $count",14,fg,true))
             addIcon(row,R.drawable.lucide_settings,"Настроить виджет ${i+1}"){d.dismiss();startActivity(Intent(this,WidgetConfigActivity::class.java).putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,id))}
             wide(c,row,2)
         }
@@ -570,7 +573,7 @@ class MainActivity:AppCompatActivity(){
     private fun importFile(){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),101)}
     private fun exportFile(){startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"StockDay_${mode}.csv"),102)}
     @Deprecated("Activity result") override fun onActivityResult(req:Int,result:Int,data:Intent?){super.onActivityResult(req,result,data);if(result!=RESULT_OK)return;val uri=data?.data?:return;val kind=if(mode=="portfolio")"portfolio" else "watch"
-        runCatching{if(req==101){val raw=contentResolver.openInputStream(uri)?.use{stream->val b=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0;while(true){val n=stream.read(buffer);if(n<0)break;total+=n;require(total<=2*1024*1024){"Файл больше 2 МБ"};b.write(buffer,0,n)};b.toString("UTF-8")}?:error("Файл не открыт");val items=store.parseImport(raw,kind);require(items.isNotEmpty()){ "Нет распознанных тикеров" };val count=store.importAssets(items);StockWidget.updateAll(this);Refresh.now(this);val(d,c)=modal("Импорт завершён");c.addView(label("Распознано: ${items.size}\nНовых позиций: $count\nДубликаты объединены по списку и тикеру.",16,fg));wide(c,button("OK"){d.dismiss();render()})}else if(req==102){val items=store.assets().filter{mode=="all"||it.list==mode};contentResolver.openOutputStream(uri,"wt")?.use{it.write(Core.exportCsv(items).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");Toast.makeText(this,"Экспорт завершён",Toast.LENGTH_SHORT).show()}}.onFailure{val(d,c)=modal("Ошибка файла");c.addView(label(it.message?:"Не удалось обработать файл",14,red));wide(c,button("OK"){d.dismiss()})}}
+        runCatching{if(req==101){val raw=contentResolver.openInputStream(uri)?.use{stream->val b=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0;while(true){val n=stream.read(buffer);if(n<0)break;total+=n;require(total<=2*1024*1024){"Файл больше 2 МБ"};b.write(buffer,0,n)};b.toString("UTF-8")}?:error("Файл не открыт");val items=store.parseImport(raw,kind);require(items.isNotEmpty()){ "Нет распознанных тикеров" };val count=store.importAssets(items);StockWidget.updateAll(this);Refresh.now(this);val(d,c)=modal("Импорт завершён");wide(c,label("Распознано: ${items.size}\nНовых позиций: $count\nДубликаты объединены по списку и тикеру.",16,fg),14);wide(c,button("OK"){d.dismiss();render()},2)}else if(req==102){val items=store.assets().filter{mode=="all"||it.list==mode};contentResolver.openOutputStream(uri,"wt")?.use{it.write(Core.exportCsv(items).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");Toast.makeText(this,"Экспорт завершён",Toast.LENGTH_SHORT).show()}}.onFailure{val(d,c)=modal("Ошибка файла");c.addView(label(it.message?:"Не удалось обработать файл",14,red));wide(c,button("OK"){d.dismiss()})}}
     private class Spark(context:android.content.Context,private val points:List<Double>,private val lineColor:Int,private val selection:((Int,Double)->Unit)?=null):View(context){
         private val density=resources.displayMetrics.density
         private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=lineColor;strokeWidth=1.8f*density;style=Paint.Style.STROKE;strokeJoin=Paint.Join.ROUND;strokeCap=Paint.Cap.ROUND}

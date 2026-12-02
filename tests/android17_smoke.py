@@ -55,6 +55,7 @@ buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.at
 bounds=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in buttons]
 assert len({(b[1],b[3]) for b in bounds})==1, "Editor actions not in one row"
 assert all(bounds[i][2]<=bounds[i+1][0] for i in range(2)), "Editor buttons overlap"
+assert any("соответствующие виджеты" in n.attrib.get("text","") for n in editor.iter("node")), "Widget selection hint missing"
 (out/"editor.png").write_bytes(adb("exec-out","screencap","-p"))
 x1,y1,x2,y2=bounds[-1]
 adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))

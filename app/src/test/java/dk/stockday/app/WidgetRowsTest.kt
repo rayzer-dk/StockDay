@@ -12,4 +12,15 @@ class WidgetRowsTest {
         assertEquals(listOf("AAA"),WidgetRows.select(assets,emptyList(),"portfolio",true).map{it.first})
         assertEquals(listOf("AAA","BBB"),WidgetRows.select(assets,emptyList(),"all",true).map{it.first})
     }
+    @Test fun markedModeUsesBothListsEvenWithLegacyAllFlag(){
+        val assets=listOf(Asset("AAA",list="portfolio",widget=false),Asset("AAA",list="watch",widget=true),Asset("BBB",list="portfolio",widget=true),Asset("CCC",list="watch",widget=false))
+        assertEquals(listOf("AAA","BBB"),WidgetRows.select(assets,emptyList(),"marked",true).map{it.first})
+        assertEquals(listOf("AAA","BBB"),WidgetRows.select(assets,emptyList(),"all",false).map{it.first})
+        assertEquals(listOf("BBB"),WidgetRows.select(assets,emptyList(),"portfolio",false).map{it.first})
+        assertTrue(WidgetRows.shouldApplySelection("all","watch"))
+        assertTrue(WidgetRows.shouldApplySelection("watch","watch"))
+        assertFalse(WidgetRows.shouldApplySelection("portfolio","watch"))
+        assertFalse(WidgetRows.shouldApplySelection("gainers","watch"))
+        assertEquals("all",WidgetRows.appMode("marked"))
+    }
 }
