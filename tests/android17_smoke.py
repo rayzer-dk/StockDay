@@ -36,7 +36,14 @@ assert "Status: ok" in result, result
 time.sleep(3)
 tree = dump()
 assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
-assert any(n.attrib.get("content-desc")=="График последних закрытий" for n in tree.iter("node")), "Compact price graph not rendered"
+assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.iter("node")), "Compact trend icon not rendered"
+nodes=list(tree.iter("node"))
+def right_edge(node):
+    return int(re.findall(r"\d+",node.attrib["bounds"])[2])
+price=next(n for n in nodes if n.attrib.get("text")=="12.00 USD")
+pnl=next(n for n in nodes if n.attrib.get("text")=="P/L 2.00 USD")
+change=next(n for n in nodes if n.attrib.get("text")=="+20.00%")
+assert right_edge(price)==right_edge(pnl)==right_edge(change), "Price, percentage and P/L not aligned"
 (out/"light.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Переключить тему")
 (out/"dark.png").write_bytes(adb("exec-out","screencap","-p"))

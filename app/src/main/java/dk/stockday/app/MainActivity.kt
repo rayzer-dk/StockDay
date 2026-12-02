@@ -188,7 +188,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.2",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.3",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2).apply{if(position in 1..data.size)bottomMargin=dp(4)})
         }
     }
@@ -202,28 +202,32 @@ class MainActivity:AppCompatActivity(){
         }
         val panel=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(tinted(if(dark)color("#263746") else Color.WHITE),tinted(if(dark)card else color("#EAF0F5")))).apply{cornerRadius=dp(12).toFloat();setStroke(dp(1).coerceAtLeast(1),Color.argb(if(dark)55 else 40,Color.red(tint),Color.green(tint),Color.blue(tint)))}
         val v=vertical().apply{background=RippleDrawable(ColorStateList.valueOf(if(dark)0x2461D9AD else 0x19087F69),panel,shape(Color.WHITE,12));setPadding(dp(10),dp(5),dp(6),dp(5))}
-        val r=horizontal();val left=vertical();left.addView(label(symbol,15,fg,true).apply{includeFontPadding=false})
+        val r=horizontal();val left=vertical();left.addView(label(symbol,15,fg,true).apply{includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
         left.addView(label(name.ifBlank{q?.name.orEmpty()}.ifBlank{symbol},11,muted).apply{maxLines=if(compact)1 else 2;ellipsize=android.text.TextUtils.TruncateAt.END;includeFontPadding=false})
-        weight(r,left)
-        val right=vertical().apply{gravity=Gravity.END}
-        val price=label("${Format.money(q?.price)} ${q?.currency?.ifBlank{a?.currency.orEmpty()}?:a?.currency.orEmpty()}",15,if(percent==null||percent==0.0)fg else tint,true).apply{gravity=Gravity.END;includeFontPadding=false}
-        right.addView(price)
-        if(resources.configuration.screenWidthDp>=320 && resources.configuration.fontScale<=1.3f){
-            val points=q?.history.orEmpty().filter{it.isFinite()}.takeLast(30)
-            if(points.size>1){
-                val trend=changeColor(points.last()-points.first())
-                r.addView(Spark(this,points,trend).apply{contentDescription="График последних закрытий"},LinearLayout.LayoutParams(dp(if(resources.configuration.screenWidthDp>=390)64 else 46),dp(30)).apply{marginStart=dp(4);marginEnd=dp(3)})
-            }else{
-                val direction=when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.lucide_up;else->R.drawable.lucide_down}
-                r.addView(ImageView(this).apply{setImageDrawable(glyph(direction,tint,24));scaleType=ImageView.ScaleType.CENTER_INSIDE;contentDescription=when{percent==null->"Нет данных";percent>0->"Рост";percent<0->"Падение";else->"Без изменений"}},LinearLayout.LayoutParams(dp(if(resources.configuration.screenWidthDp>=390)64 else 46),dp(30)).apply{marginStart=dp(4)})
-            }
+        if(a?.list=="portfolio"){
+            left.addView(label("Кол-во: ${a.shares?.let{if(it%1.0==0.0)it.toLong().toString() else it.toString()}?:"—"}",11,muted).apply{includeFontPadding=false;maxLines=1})
         }
-        val movement=label(Format.change(percent),12,tint,true).apply{includeFontPadding=false;gravity=Gravity.END}
-        textIcon(movement,when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.lucide_up;else->R.drawable.lucide_down},tint,14);right.addView(movement)
-        r.addView(right,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(6)})
-        val action=iconBtn(if(a==null)R.drawable.lucide_plus else R.drawable.lucide_pencil,if(a==null)"Добавить $symbol" else "Редактировать $symbol",click).apply{iconSize=dp(15)};r.addView(action,LinearLayout.LayoutParams(dp(44),dp(44)))
+        weight(r,left)
+        val direction=when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.trend_up_compact;else->R.drawable.trend_down_compact}
+        val trendWidth=if(resources.configuration.screenWidthDp>=390)48 else if(resources.configuration.screenWidthDp>=320)36 else 28
+        r.addView(ImageView(this).apply{
+            setImageDrawable(glyph(direction,tint,trendWidth-4));scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription=when{percent==null->"Тренд: нет данных";percent>0->"Тренд: рост";percent<0->"Тренд: падение";else->"Тренд: без изменений"}
+        },LinearLayout.LayoutParams(dp(trendWidth),dp(26)).apply{marginStart=dp(3);marginEnd=dp(4)})
+        val right=vertical().apply{gravity=Gravity.END}
+        val price=label("${Format.money(q?.price)} ${q?.currency?.ifBlank{a?.currency.orEmpty()}?:a?.currency.orEmpty()}",15,if(percent==null||percent==0.0)fg else tint,true).apply{gravity=Gravity.END;includeFontPadding=false;maxLines=1}
+        right.addView(price,LinearLayout.LayoutParams(-1,-2))
+        val movement=label(Format.change(percent),12,tint,true).apply{includeFontPadding=false;gravity=Gravity.END;maxLines=1}
+        right.addView(movement,LinearLayout.LayoutParams(-1,-2))
+        if(a?.list=="portfolio"){
+            val pnl=q?.let{Core.pnl(a,it)}
+            right.addView(label("P/L ${Format.money(pnl)} ${q?.currency.orEmpty()}",12,changeColor(pnl),true).apply{includeFontPadding=false;gravity=Gravity.END;maxLines=1},LinearLayout.LayoutParams(-1,-2))
+        }
+        // Measure the widest financial line, then align all three labels to its right edge.
+        r.addView(right,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
+        val action=iconBtn(if(a==null)R.drawable.lucide_plus else R.drawable.lucide_pencil,if(a==null)"Добавить $symbol" else "Редактировать $symbol",click).apply{iconSize=dp(15)}
+        r.addView(action,LinearLayout.LayoutParams(dp(44),dp(44)))
         v.addView(r)
-        if(a?.list=="portfolio"){val pnl=q?.let{Core.pnl(a,it)};val extra=horizontal();weight(extra,label("Кол-во: ${a.shares?.let{if(it%1.0==0.0)it.toLong().toString() else it.toString()}?:"—"}",11,muted).apply{includeFontPadding=false});extra.addView(label("P/L ${Format.money(pnl)} ${q?.currency.orEmpty()}",12,changeColor(pnl),true).apply{includeFontPadding=false});v.addView(extra)}
         val stale=q!=null&&Core.stale(q.fetched,System.currentTimeMillis(),store.prefs.getLong("interval",15))
         if(!compact&&q!=null&&q.history.size>1)v.addView(Spark(this,q.history,tint),LinearLayout.LayoutParams(-1,dp(38)).apply{topMargin=dp(3)})
         if(!compact||stale||q==null){val info=if(q==null)"Нет котировки" else (if(compact)"Устаревшие данные" else "Данные: ${Format.date(q.fetched)}"+(if(stale)" · устарели" else ""));v.addView(label(info,10,muted).apply{includeFontPadding=false})}
