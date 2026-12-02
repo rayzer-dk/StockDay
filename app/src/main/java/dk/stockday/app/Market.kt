@@ -18,7 +18,7 @@ object Market {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=5000;c.readTimeout=7000;c.instanceFollowRedirects=false
-            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.6")
+            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.7")
             c.setRequestProperty("Accept","application/json, text/plain, */*")
             session.get(uri,emptyMap()).forEach{(k,v)->c.setRequestProperty(k,v.joinToString("; "))}
             val code=c.responseCode
@@ -62,7 +62,7 @@ object Market {
         var error:Exception?=null
         for(host in listOf("query1.finance.yahoo.com","query2.finance.yahoo.com")) {
             val c=URL("https://$host$path").openConnection() as HttpURLConnection
-            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.6");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
+            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.7");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
         };throw error?:java.io.IOException("Нет данных")
     }
     private fun JSONObject.num(k:String)=optDouble(k).takeIf{it.isFinite()}

@@ -99,6 +99,15 @@ class MainActivity:AppCompatActivity(){
     private fun wide(parent:LinearLayout,v:View,margin:Int=6){val child=if(v is TextInputEditText){TextInputLayout(themed(),null,com.google.android.material.R.attr.textInputOutlinedStyle).apply{hint=v.hint;v.hint=null;boxBackgroundMode=TextInputLayout.BOX_BACKGROUND_OUTLINE;setBoxCornerRadii(dp(12).toFloat(),dp(12).toFloat(),dp(12).toFloat(),dp(12).toFloat());boxStrokeColor=accent;defaultHintTextColor=ColorStateList.valueOf(muted);addView(v,LinearLayout.LayoutParams(-1,-2))}}else v;parent.addView(child,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(margin)})}
     private fun block(parent:LinearLayout):LinearLayout=vertical().apply{background=glass();setPadding(dp(10),dp(if(compact)6 else 10),dp(8),dp(if(compact)6 else 10));wide(parent,this,4)}
     private fun weight(parent:LinearLayout,v:View,w:Float=1f){parent.addView(v,LinearLayout.LayoutParams(0,-2,w).apply{if(parent.childCount>0)marginStart=dp(4)})}
+    private fun profitLabel(value:Double?,currency:String,size:Int=12):TextView {
+        val tint=changeColor(value)
+        val amount=if(value!=null&&value>0)"+"+Format.money(value) else Format.money(value)
+        return label((amount+" "+currency).trim(),size,tint,true).apply{
+            includeFontPadding=false;gravity=Gravity.END;maxLines=1
+            textIcon(this,R.drawable.lucide_profit,tint,13);compoundDrawablePadding=dp(3)
+            contentDescription="Прибыль/убыток: "+(amount+" "+currency).trim()
+        }
+    }
     private fun changeColor(n:Double?)=when{n==null->muted;n>0->green;n<0->red;else->muted}
     private fun updateStatus(){val status=store.prefs.getString("status","Нет котировок").orEmpty();val updated=store.prefs.getLong("updated",0);statusText?.text=(if(updated>0)"Данные: ${Format.date(updated)} · " else "")+status;statusProgress?.visibility=if(status=="Обновление…")View.VISIBLE else View.INVISIBLE;val busy=status=="Обновление…";if(swipe?.isRefreshing!=busy)swipe?.isRefreshing=busy}
     private fun render(live:Boolean=false){
@@ -148,7 +157,7 @@ class MainActivity:AppCompatActivity(){
             if(mode=="portfolio"){
                 val summary=block(root);summary.addView(label("Стоимость портфеля",13,muted,true))
                 val holdings=list.mapNotNull{a->val q=quotes[a.symbol]?:return@mapNotNull null;val n=a.shares?:return@mapNotNull null;if(q.currency.isBlank())return@mapNotNull null;Triple(a,q,n)}
-                if(holdings.isEmpty())summary.addView(label("—",22,fg,true)) else holdings.groupBy{it.second.currency}.forEach{(cur,items)->val line=horizontal();weight(line,label("${Format.money(items.sumOf{it.second.price*it.third})} $cur",17,fg,true));val known=items.mapNotNull{Core.pnl(it.first,it.second)};val pnl=if(known.isEmpty())null else known.sum();line.addView(label("P/L ${Format.money(pnl)} $cur",12,changeColor(pnl),true));summary.addView(line)}
+                if(holdings.isEmpty())summary.addView(label("—",22,fg,true)) else holdings.groupBy{it.second.currency}.forEach{(cur,items)->val line=horizontal();weight(line,label("${Format.money(items.sumOf{it.second.price*it.third})} $cur",17,fg,true));val known=items.mapNotNull{Core.pnl(it.first,it.second)};val pnl=if(known.isEmpty())null else known.sum();line.addView(profitLabel(pnl,cur));summary.addView(line)}
                 summary.addView(label("${list.size} позиций · оценено ${holdings.size}. Валюты не суммируются.",12,muted))
             }
             val actions=horizontal().apply{background=glass(20,180);setPadding(dp(9),0,dp(2),0)};weight(actions,label("${display.size}/${list.size}",12,muted,true));addIcon(actions,R.drawable.lucide_plus,"Добавить акцию"){search()};addIcon(actions,R.drawable.lucide_download,"Импорт"){importFile()};addIcon(actions,R.drawable.lucide_upload,"Экспорт"){exportFile()};addIcon(actions,if(filter.isBlank())R.drawable.lucide_search else R.drawable.lucide_check,"Фильтр списка"){listFilter()};addIcon(actions,R.drawable.lucide_sort,"Сортировка"){sortDialog()};wide(root,actions,4)
@@ -188,7 +197,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.6",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.7",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2).apply{if(position in 1..data.size)bottomMargin=dp(4)})
         }
     }
@@ -207,11 +216,20 @@ class MainActivity:AppCompatActivity(){
         if(a?.list=="portfolio"){
             val quantity=a.shares?.let{if(it%1.0==0.0)it.toLong().toString() else it.toString()}?:"—"
             val purchase=SearchPolicy.purchase(a,q?.currency.orEmpty())
-            left.addView(label("$quantity шт. · $purchase",11,muted).apply{
+            val purchaseRow=horizontal()
+            purchaseRow.addView(label("$quantity шт.",11,muted).apply{includeFontPadding=false;maxLines=1})
+            purchaseRow.addView(ImageView(this).apply{
+                setImageDrawable(glyph(R.drawable.lucide_purchase,if(a.cost==null)muted else green,12))
+                scaleType=ImageView.ScaleType.CENTER_INSIDE
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },LinearLayout.LayoutParams(dp(14),dp(13)).apply{marginStart=dp(4);marginEnd=dp(2)})
+            val purchaseLabel=label(purchase,11,if(a.cost==null)muted else green,true).apply{
                 includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
                 setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
                 contentDescription="Количество: $quantity; цена покупки: ${Format.money(a.cost)} ${a.currency.ifBlank{q?.currency.orEmpty()}}"
-            })
+            }
+            purchaseRow.addView(purchaseLabel,LinearLayout.LayoutParams(0,-2,1f))
+            left.addView(purchaseRow,LinearLayout.LayoutParams(-1,-2))
         }
         weight(r,left)
         val direction=when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.trend_up_compact;else->R.drawable.trend_down_compact}
@@ -227,7 +245,7 @@ class MainActivity:AppCompatActivity(){
         right.addView(movement,LinearLayout.LayoutParams(-1,-2))
         if(a?.list=="portfolio"){
             val pnl=q?.let{Core.pnl(a,it)}
-            right.addView(label("P/L ${Format.money(pnl)} ${q?.currency.orEmpty()}",12,changeColor(pnl),true).apply{includeFontPadding=false;gravity=Gravity.END;maxLines=1},LinearLayout.LayoutParams(-1,-2))
+            right.addView(profitLabel(pnl,q?.currency.orEmpty()),LinearLayout.LayoutParams(-1,-2))
         }
         // Measure the widest financial line, then align all three labels to its right edge.
         r.addView(right,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
@@ -315,7 +333,7 @@ class MainActivity:AppCompatActivity(){
         wide(c,periodRow,8);wide(c,graphArea,4)
         d.setOnDismissListener{generation++;pending?.let{ui.removeCallbacks(it)};request?.cancel(true)}
         load(active)
-        if(a?.list=="portfolio"){wide(c,label("P/L ${Format.money(q?.let{Core.pnl(a,it)})} ${q?.currency.orEmpty()}",14,changeColor(q?.let{Core.pnl(a,it)}),true),4)}
+        if(a?.list=="portfolio"){wide(c,profitLabel(q?.let{Core.pnl(a,it)},q?.currency.orEmpty(),14),4)}
         wide(c,label("Котировка: ${Format.date(q?.time?:0L)} · Yahoo Finance",11,muted),8)
         val action=button(if(a==null)"Добавить акцию" else "Редактировать"){d.dismiss();edit()};textIcon(action,if(a==null)R.drawable.lucide_plus else R.drawable.lucide_pencil);wide(c,action,0)
     }

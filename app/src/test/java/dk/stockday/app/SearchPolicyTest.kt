@@ -16,7 +16,7 @@ class SearchPolicyTest {
     }
     @Test fun purchaseCurrencyPreserved(){
         val a=Asset("AAA",cost=185.0,currency="USD")
-        assertEquals("Пок. 185.00",SearchPolicy.purchase(a,"USD"))
-        assertEquals("Пок. 185.00 USD",SearchPolicy.purchase(a,"DKK"))
+        assertEquals("185.00",SearchPolicy.purchase(a,"USD"))
+        assertEquals("185.00 USD",SearchPolicy.purchase(a,"DKK"))
     }
 }

@@ -39,10 +39,11 @@ assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded p
 assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.iter("node")), "Compact trend icon not rendered"
 nodes=list(tree.iter("node"))
 assert any("цена покупки: 10.00 USD" in n.attrib.get("content-desc","") for n in nodes), "Purchase price missing"
+assert not any("Пок." in n.attrib.get("text","") or "P/L" in n.attrib.get("text","") for n in nodes), "Old abbreviations still visible"
 def right_edge(node):
     return int(re.findall(r"\d+",node.attrib["bounds"])[2])
 price=next(n for n in nodes if n.attrib.get("text")=="12.00 USD")
-pnl=next(n for n in nodes if n.attrib.get("text")=="P/L 2.00 USD")
+pnl=next(n for n in nodes if n.attrib.get("content-desc")=="Прибыль/убыток: +2.00 USD")
 change=next(n for n in nodes if n.attrib.get("text")=="+20.00%")
 assert right_edge(price)==right_edge(pnl)==right_edge(change), "Price, percentage and P/L not aligned"
 (out/"light.png").write_bytes(adb("exec-out","screencap","-p"))

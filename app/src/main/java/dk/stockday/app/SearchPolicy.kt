@@ -33,8 +33,8 @@ object SearchPolicy {
     fun due(hits:List<SearchHit>,quotes:Map<String,Quote>,now:Long):List<String> =
         hits.map{it.symbol}.distinct().filter{symbol->quotes[symbol]?.let{now-it.fetched !in 0..TTL}?:true}
     fun purchase(asset:Asset,quoteCurrency:String):String{
-        val value=asset.cost?:return "Пок. —"
+        val value=asset.cost?:return "—"
         val suffix=asset.currency.takeIf{it.isNotBlank()&&!it.equals(quoteCurrency,true)}?.let{" $it"}.orEmpty()
-        return "Пок. "+Format.money(value)+suffix
+        return Format.money(value)+suffix
     }
 }
