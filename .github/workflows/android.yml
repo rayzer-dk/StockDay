@@ -126,7 +126,7 @@ jobs:
 
   publish:
     needs: [build, android-smoke]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/android/v0.3.1'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/android/v0.3.1'
     runs-on: ubuntu-latest
     permissions:
       contents: write
