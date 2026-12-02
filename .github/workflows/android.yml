@@ -31,13 +31,13 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='8' versionName='0.1.7'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='9' versionName='0.1.8'"
           mkdir -p dist
-          cp "$APK" dist/StockDay_Android_v0.1.7.apk
-          cd dist && sha256sum StockDay_Android_v0.1.7.apk > SHA256SUMS.txt
+          cp "$APK" dist/StockDay_Android_v0.1.8.apk
+          cd dist && sha256sum StockDay_Android_v0.1.8.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: StockDay_Android_v0.1.7_APK
+          name: StockDay_Android_v0.1.8_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -47,3 +47,42 @@ jobs:
           path: |
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
+
+  android17-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StockDay_Android_v0.1.8_APK
+          path: dist
+      - name: Android 17 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$SDK"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-37;google_apis;x86_64'
+          echo no | avdmanager create avd --force --name stockday17 --package 'system-images;android-37;google_apis;x86_64'
+          mkdir -p android17-report
+          emulator -avd stockday17 -no-window -no-audio -no-snapshot -gpu swiftshader -memory 4096 -cores 2 >android17-report/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 4
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
+          adb shell input keyevent 82
+          adb install -r dist/StockDay_Android_v0.1.8.apk
+          python3 tests/android17_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: StockDay-Android17-report
+          path: android17-report/

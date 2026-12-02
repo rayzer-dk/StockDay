@@ -23,6 +23,7 @@ import android.text.TextWatcher
 import android.view.*
 import android.widget.*
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.Drawable
@@ -45,9 +46,12 @@ class MainActivity:AppCompatActivity(){
     private var bg=0;private var card=0;private var fg=0;private var muted=0;private var accent=0;private var green=0;private var red=0
     private val ui=Handler(Looper.getMainLooper());private val net=Executors.newFixedThreadPool(2)
     private var dialog:Dialog?=null
-    private val rerender=Runnable{if(!isFinishing&&!isDestroyed)render()}
-    private val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,k->if(k in setOf("quotes","gainers","losers","updated","status","assets")){ui.removeCallbacks(rerender);ui.postDelayed(rerender,250)}}
-    override fun onCreate(b:Bundle?){super.onCreate(b);store=Store(this);mode=b?.getString("mode")?:"portfolio";readIntent(intent);store.prefs.registerOnSharedPreferenceChangeListener(listener);Refresh.schedule(this);render();if(store.prefs.getLong("updated",0L)==0L)Refresh.now(this)}
+    private var foreground=false
+    private val rerender=Runnable{if(foreground&&!isFinishing&&!isDestroyed)render()}
+    private val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,k->if(foreground&&k in setOf("quotes","gainers","losers","updated","status","assets")){ui.removeCallbacks(rerender);ui.postDelayed(rerender,250)}}
+    override fun onCreate(b:Bundle?){super.onCreate(b);store=Store(this);mode=b?.getString("mode")?:"portfolio";readIntent(intent);Refresh.schedule(this);if(store.prefs.getLong("updated",0L)==0L)Refresh.now(this)}
+    override fun onStart(){super.onStart();foreground=true;store.prefs.registerOnSharedPreferenceChangeListener(listener);render()}
+    override fun onStop(){foreground=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);ui.removeCallbacks(rerender);currentScroll?.animate()?.cancel();super.onStop()}
     override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);readIntent(i);render()}
     private fun readIntent(i:Intent){mode=i.getStringExtra("mode")?.takeIf{it in listOf("portfolio","watch","all","gainers","losers")}?:mode;selected=i.getStringExtra("symbol")}
     override fun onSaveInstanceState(b:Bundle){b.putString("mode",mode);super.onSaveInstanceState(b)}
@@ -120,7 +124,7 @@ class MainActivity:AppCompatActivity(){
         root=vertical().apply{setBackgroundColor(Color.TRANSPARENT)}
         pull.addView(scroll,android.view.ViewGroup.LayoutParams(-1,-1));frame.addView(pull,LinearLayout.LayoutParams(-1,0,1f));setContentView(frame)
         swipe=pull;currentScroll=scroll;pull.setOnChildScrollUpCallback{_,_->scroll.canScrollVertically(-1)};pull.setOnRefreshListener{requestRefresh()};pull.isRefreshing=status=="Обновление…"
-        if(animatePage){animatePage=false;scroll.alpha=0.65f;scroll.animate().alpha(1f).setDuration(150).start()}
+        if(animatePage){animatePage=false;if(android.animation.ValueAnimator.areAnimatorsEnabled()){scroll.alpha=0.65f;scroll.animate().alpha(1f).setDuration(150).start()}}
         frame.setOnApplyWindowInsetsListener{v,i->if(android.os.Build.VERSION.SDK_INT>=30){val a=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom)}else{v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom)};i}
         frame.requestApplyInsets();if(android.os.Build.VERSION.SDK_INT>=30)window.insetsController?.setSystemBarsAppearance(if(dark)0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         val assets=store.assets();val quotes=store.quotes().associateBy{it.symbol}
@@ -153,7 +157,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.1.7",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.1.8",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2))
         }
     }
@@ -176,9 +180,29 @@ class MainActivity:AppCompatActivity(){
         if(!compact&&q!=null&&q.history.size>1)v.addView(Spark(this,q.history,tint),LinearLayout.LayoutParams(-1,dp(38)).apply{topMargin=dp(3)})
         if(!compact||stale||q==null){val info=if(q==null)"Нет котировки" else (if(compact)"Устаревшие данные" else "Данные: ${Format.date(q.fetched)}"+(if(stale)" · устарели" else ""));v.addView(label(info,10,muted).apply{includeFontPadding=false})}
         if(a?.widget==true&&!compact){val badge=label("В виджете",10,muted);textIcon(badge,R.drawable.lucide_monitor,muted,12);v.addView(badge)}
-        v.isClickable=true;v.setOnClickListener{click()}
-        if(q!=null&&old!=null&&old!=q.price&&animatedPrices<12){animatedPrices++;price.setTextColor(if(q.price>old)green else red);price.animate().alpha(0.55f).setDuration(110).withEndAction{price.animate().alpha(1f).setDuration(200).withEndAction{price.setTextColor(fg)}.start()}.start()}
+        v.isClickable=true;v.setOnClickListener{showQuote(a,q,symbol,name,click)}
+        if(foreground&&android.animation.ValueAnimator.areAnimatorsEnabled()&&q!=null&&old!=null&&old!=q.price&&animatedPrices<12){animatedPrices++;price.setTextColor(if(q.price>old)green else red);price.animate().alpha(0.55f).setDuration(110).withEndAction{price.animate().alpha(1f).setDuration(200).withEndAction{price.setTextColor(fg)}.start()}.start()}
         return v
+    }
+    private fun showQuote(a:Asset?,q:Quote?,symbol:String,name:String,edit:()->Unit){
+        val(d,c)=modal(symbol)
+        wide(c,label(name.ifBlank{q?.name.orEmpty()}.ifBlank{symbol},13,muted),4)
+        val top=horizontal();weight(top,label("${Format.money(q?.price)} ${q?.currency?:a?.currency.orEmpty()}",25,fg,true))
+        val move=label(Format.change(q?.percent),14,changeColor(q?.percent),true)
+        textIcon(move,when{q?.percent==null||q.percent==0.0->R.drawable.lucide_minus;q.percent!!>0->R.drawable.lucide_up;else->R.drawable.lucide_down},changeColor(q?.percent));top.addView(move);wide(c,top,8)
+        val history=q?.history.orEmpty().filter{it.isFinite()}
+        if(history.size>1){
+            wide(c,label("График · последние торговые сессии",12,muted),4)
+            val readout=label("Последнее закрытие: ${Format.money(history.last())}",13,fg,true)
+            wide(c,readout,2)
+            val spark=Spark(this,history,changeColor(q?.percent)){index,value->readout.text="Сессия ${index+1}/${history.size} · ${Format.money(value)} ${q?.currency.orEmpty()}"}
+            spark.contentDescription="График закрытия торговых сессий; проведите пальцем для выбора значения"
+            c.addView(spark,LinearLayout.LayoutParams(-1,dp(144)).apply{bottomMargin=dp(4)})
+            val bounds=horizontal();weight(bounds,label("Мин. ${Format.money(history.minOrNull())}",11,muted));bounds.addView(label("Макс. ${Format.money(history.maxOrNull())}",11,muted));wide(c,bounds,8)
+        }else wide(c,label("История цены пока недоступна",12,muted),8)
+        if(a?.list=="portfolio"){wide(c,label("P/L ${Format.money(q?.let{Core.pnl(a,it)})} ${q?.currency.orEmpty()}",14,changeColor(q?.let{Core.pnl(a,it)}),true),4)}
+        wide(c,label("Котировка: ${Format.date(q?.time?:0L)} · Yahoo Finance",11,muted),8)
+        val action=button(if(a==null)"Добавить акцию" else "Редактировать"){d.dismiss();edit()};textIcon(action,if(a==null)R.drawable.lucide_plus else R.drawable.lucide_pencil);wide(c,action,0)
     }
     private fun listFilter(){val(d,c)=modal("Фильтр акций");val input=field("Название или тикер",filter);wide(c,input);wide(c,button("Применить"){filter=input.text.toString().trim();d.dismiss();render()});wide(c,button("Сбросить"){filter="";d.dismiss();render()})}
     private fun sortDialog(){val(d,c)=modal("Сортировка");for((key,name) in listOf("ticker" to "Тикер А–Я","name" to "Название А–Я","up" to "Рост: сначала лидеры","down" to "Падение: сначала лидеры","price" to "Цена: по убыванию"))wide(c,button((if(sort==key)"✓ " else "")+name){sort=key;d.dismiss();render()})}
@@ -227,5 +251,30 @@ class MainActivity:AppCompatActivity(){
     private fun exportFile(){startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"StockDay_${mode}.csv"),102)}
     @Deprecated("Activity result") override fun onActivityResult(req:Int,result:Int,data:Intent?){super.onActivityResult(req,result,data);if(result!=RESULT_OK)return;val uri=data?.data?:return;val kind=if(mode=="portfolio")"portfolio" else "watch"
         runCatching{if(req==101){val raw=contentResolver.openInputStream(uri)?.use{stream->val b=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0;while(true){val n=stream.read(buffer);if(n<0)break;total+=n;require(total<=2*1024*1024){"Файл больше 2 МБ"};b.write(buffer,0,n)};b.toString("UTF-8")}?:error("Файл не открыт");val items=store.parseImport(raw,kind);require(items.isNotEmpty()){ "Нет распознанных тикеров" };val count=store.importAssets(items);StockWidget.updateAll(this);Refresh.now(this);val(d,c)=modal("Импорт завершён");c.addView(label("Распознано: ${items.size}\nНовых позиций: $count\nДубликаты объединены по списку и тикеру.",16,fg));wide(c,button("OK"){d.dismiss();render()})}else if(req==102){val items=store.assets().filter{mode=="all"||it.list==mode};contentResolver.openOutputStream(uri,"wt")?.use{it.write(Core.exportCsv(items).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");Toast.makeText(this,"Экспорт завершён",Toast.LENGTH_SHORT).show()}}.onFailure{val(d,c)=modal("Ошибка файла");c.addView(label(it.message?:"Не удалось обработать файл",14,red));wide(c,button("OK"){d.dismiss()})}}
-    private class Spark(context:android.content.Context,val points:List<Double>,val color:Int):View(context){override fun onDraw(canvas:Canvas){super.onDraw(canvas);if(points.size<2)return;val lo=points.minOrNull()!!;val hi=points.maxOrNull()!!;val range=(hi-lo).takeIf{it>0}?:1.0;val path=Path();val pad=5f;points.forEachIndexed{i,p->val x=pad+(width-2*pad)*i/(points.size-1);val y=height-pad-((p-lo)/range*(height-2*pad)).toFloat();if(i==0)path.moveTo(x,y)else path.lineTo(x,y)};canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply{this.color=this@Spark.color;strokeWidth=2.5f;style=Paint.Style.STROKE;strokeJoin=Paint.Join.ROUND})}}
+    private class Spark(context:android.content.Context,private val points:List<Double>,private val lineColor:Int,private val selection:((Int,Double)->Unit)?=null):View(context){
+        private val density=resources.displayMetrics.density
+        private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=lineColor;strokeWidth=1.8f*density;style=Paint.Style.STROKE;strokeJoin=Paint.Join.ROUND;strokeCap=Paint.Cap.ROUND}
+        private val areaPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL}
+        private val marker=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=lineColor;strokeWidth=density;style=Paint.Style.FILL}
+        private val path=Path();private val area=Path();private var xs=FloatArray(0);private var ys=FloatArray(0);private var selected=-1
+        override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+            super.onSizeChanged(w,h,oldw,oldh);path.reset();area.reset()
+            if(points.size<2||w<=0||h<=0)return
+            val pad=6f*density;val lo=points.minOrNull()!!;val hi=points.maxOrNull()!!;val span=hi-lo
+            val rangeW=(w-2*pad).coerceAtLeast(1f);val rangeH=(h-2*pad).coerceAtLeast(1f)
+            xs=FloatArray(points.size);ys=FloatArray(points.size)
+            points.forEachIndexed{i,p->val x=pad+rangeW*i/(points.size-1);val y=if(span==0.0)h/2f else h-pad-((p-lo)/span*rangeH).toFloat();xs[i]=x;ys[i]=y;if(i==0)path.moveTo(x,y)else path.lineTo(x,y)}
+            area.set(path);area.lineTo(xs.last(),h-pad);area.lineTo(xs.first(),h-pad);area.close()
+            areaPaint.shader=LinearGradient(0f,0f,0f,h.toFloat(),Color.argb(55,Color.red(lineColor),Color.green(lineColor),Color.blue(lineColor)),Color.TRANSPARENT,Shader.TileMode.CLAMP)
+        }
+        override fun onDraw(canvas:Canvas){super.onDraw(canvas);if(xs.isEmpty())return;canvas.drawPath(area,areaPaint);canvas.drawPath(path,line);if(selected in xs.indices){canvas.drawLine(xs[selected],0f,xs[selected],height.toFloat(),marker);canvas.drawCircle(xs[selected],ys[selected],3.5f*density,marker)}}
+        override fun onTouchEvent(event:android.view.MotionEvent):Boolean{
+            if(selection==null||xs.isEmpty())return super.onTouchEvent(event)
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE->{parent.requestDisallowInterceptTouchEvent(true);val i=((event.x-xs.first())/(xs.last()-xs.first())*(xs.size-1)).roundToInt().coerceIn(0,xs.lastIndex);if(i!=selected){selected=i;selection.invoke(i,points[i]);invalidate()};return true}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{parent.requestDisallowInterceptTouchEvent(false);if(event.actionMasked==MotionEvent.ACTION_UP)performClick();return true}
+            };return false
+        }
+        override fun performClick():Boolean{super.performClick();return true}
+    }
 }

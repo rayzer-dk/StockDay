@@ -1,0 +1,53 @@
+import json, time, subprocess, pathlib, xml.etree.ElementTree as ET, re
+
+pkg = "dk.stockday.app"
+out = pathlib.Path("android17-report")
+out.mkdir(exist_ok=True)
+def adb(*args, **kw):
+    return subprocess.check_output(["adb", *args], **kw)
+def record(name, *args):
+    data = adb(*args)
+    (out / name).write_bytes(data)
+    return data.decode(errors="replace")
+def dump():
+    adb("shell", "uiautomator", "dump", "/sdcard/stockday-ui.xml")
+    return ET.fromstring(adb("exec-out", "cat", "/sdcard/stockday-ui.xml"))
+def tap_desc(desc):
+    root = dump()
+    node = next(n for n in root.iter("node") if n.attrib.get("content-desc") == desc)
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",node.attrib["bounds"]))
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    time.sleep(2)
+
+now = int(time.time()*1000)
+assets = [{"symbol":f"TEST{i:02}","name":f"Synthetic company {i}","list":"portfolio" if i<=7 else "watch","shares":1,"cost":10,"currency":"USD","widget":True} for i in range(1,87)]
+quotes = [{"symbol":a["symbol"],"name":a["name"],"price":12,"previous":10,"currency":"USD","time":now,"fetched":now,"history":[10,11,10.5,12,11.8,12]} for a in assets]
+prefs = ET.Element("map")
+for k,v in [("assets",json.dumps(assets)),("quotes",json.dumps(quotes)),("status","Test data")]:
+    ET.SubElement(prefs,"string",name=k).text=v
+for k in ["auto","leaders","alerts"]:
+    ET.SubElement(prefs,"boolean",name=k,value="false")
+ET.SubElement(prefs,"long",name="updated",value=str(now))
+adb("shell","run-as",pkg,"mkdir","-p","shared_prefs")
+subprocess.run(["adb","shell",f"run-as {pkg} sh -c 'cat > shared_prefs/stockday.xml'"],input=ET.tostring(prefs,encoding="utf-8",xml_declaration=True),check=True)
+adb("logcat","-c")
+result = record("startup.txt","shell","am","start","-W","-n",pkg+"/.MainActivity")
+assert "Status: ok" in result, result
+time.sleep(3)
+tree = dump()
+assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
+(out/"light.png").write_bytes(adb("exec-out","screencap","-p"))
+tap_desc("Переключить тему")
+(out/"dark.png").write_bytes(adb("exec-out","screencap","-p"))
+tap_desc("Настройки")
+(out/"settings.png").write_bytes(adb("exec-out","screencap","-p"))
+adb("shell","input","keyevent","4")
+time.sleep(1)
+record("memory.txt","shell","dumpsys","meminfo",pkg)
+record("graphics.txt","shell","dumpsys","gfxinfo",pkg)
+adb("shell","input","keyevent","3")
+time.sleep(2)
+record("background-memory.txt","shell","dumpsys","meminfo",pkg)
+logs=record("crashes.txt","logcat","-d","-b","crash")
+assert "Process: "+pkg not in logs, logs
+print("Android 17 startup, synthetic portfolio, theme toggle, settings and background smoke checks passed")

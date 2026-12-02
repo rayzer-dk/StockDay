@@ -1,0 +1,3 @@
+# Android 17 validation
+
+This version keeps target/compile SDK 35 during compatibility testing. Minimum SDK 26. The CI Android 17 job installs the APK on an API 37 emulator, seeds a synthetic 86-stock dataset with networking disabled in app settings, checks startup and portfolio display, changes theme, opens settings and records screen captures, gfxinfo and foreground/background memory. This is a smoke test, not a physical-device battery benchmark. Graphics use native hardware-accelerated Views, cached paths and local Lucide vector assets. No background view rendering. Android animation settings are respected. Actual API 37 target migration, widget host tests, and power measurements remain separate work.
