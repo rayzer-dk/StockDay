@@ -33,7 +33,7 @@ class StockWidget:AppWidgetProvider(){
             val m=AppWidgetManager.getInstance(c);val s=Store(c);val p=s.prefs;val mode=p.getString("mode_$id","portfolio")?:"portfolio";val dark=p.getBoolean("dark_$id",true);val alpha=p.getInt("alpha_$id",75).coerceIn(0,100)
             val fg=if(dark)Color.WHITE else Color.rgb(16,35,48);val muted=if(dark)0xFFBAC9D5.toInt() else 0xFF486277.toInt();val green=if(dark)0xFF56D6A0.toInt() else 0xFF087A50.toInt();val red=if(dark)0xFFFF8991.toInt() else 0xFFB72236.toInt()
             val rv=RemoteViews(c.packageName,R.layout.stock_widget)
-            rv.setInt(R.id.widget_root,"setBackgroundResource",(if(dark)darkGlass else lightGlass)[((alpha+2)/5).coerceIn(0,20)])
+            rv.setImageViewResource(android.R.id.background,(if(dark)darkGlass else lightGlass)[((alpha+2)/5).coerceIn(0,20)])
             rv.setTextColor(R.id.widget_empty,fg);rv.setTextColor(R.id.widget_time,muted)
             val showTime=p.getBoolean("time_$id",false)
             val all=p.getBoolean("all_$id",false)
