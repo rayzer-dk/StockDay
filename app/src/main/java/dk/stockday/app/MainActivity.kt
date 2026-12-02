@@ -188,7 +188,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.5",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.6",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2).apply{if(position in 1..data.size)bottomMargin=dp(4)})
         }
     }
@@ -205,7 +205,13 @@ class MainActivity:AppCompatActivity(){
         val r=horizontal();val left=vertical();left.addView(label(symbol,15,fg,true).apply{includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
         left.addView(label(name.ifBlank{q?.name.orEmpty()}.ifBlank{symbol},11,muted).apply{maxLines=if(compact)1 else 2;ellipsize=android.text.TextUtils.TruncateAt.END;includeFontPadding=false})
         if(a?.list=="portfolio"){
-            left.addView(label("Кол-во: ${a.shares?.let{if(it%1.0==0.0)it.toLong().toString() else it.toString()}?:"—"}",11,muted).apply{includeFontPadding=false;maxLines=1})
+            val quantity=a.shares?.let{if(it%1.0==0.0)it.toLong().toString() else it.toString()}?:"—"
+            val purchase=SearchPolicy.purchase(a,q?.currency.orEmpty())
+            left.addView(label("$quantity шт. · $purchase",11,muted).apply{
+                includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+                setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                contentDescription="Количество: $quantity; цена покупки: ${Format.money(a.cost)} ${a.currency.ifBlank{q?.currency.orEmpty()}}"
+            })
         }
         weight(r,left)
         val direction=when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.trend_up_compact;else->R.drawable.trend_down_compact}
@@ -317,9 +323,101 @@ class MainActivity:AppCompatActivity(){
     private fun sortDialog(){val(d,c)=modal("Сортировка");for((key,name) in listOf("ticker" to "Тикер А–Я","name" to "Название А–Я","up" to "Рост: сначала лидеры","down" to "Падение: сначала лидеры","price" to "Цена: по убыванию"))wide(c,button((if(sort==key)"✓ " else "")+name){sort=key;d.dismiss();render()})}
     private fun modal(title:String):Pair<Dialog,LinearLayout>{dialog?.dismiss();val d=BottomSheetDialog(themed());dialog=d;val scroll=ScrollView(this);val content=vertical().apply{background=glass(24,255);setPadding(dp(14),dp(12),dp(14),dp(10))};scroll.addView(content);val head=horizontal();weight(head,label(title,19,fg,true));addIcon(head,R.drawable.lucide_close,"Закрыть"){d.dismiss()};wide(content,head,4);d.setContentView(scroll);d.show();d.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED;d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);return d to content}
     private fun field(hint:String,value:String="",numeric:Boolean=false)=TextInputEditText(themed()).apply{this.hint=hint;setText(value);setTextColor(fg);setHintTextColor(muted);textSize=14f;setSingleLine(true);if(numeric)inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;}
-    private fun search(){val(d,c)=modal("Найти акцию");val input=field("Название или тикер");wide(c,input);val results=vertical();wide(c,results);val h=Handler(Looper.getMainLooper());var generation=0;var pending:Runnable?=null
-        fun manual(){val sym=Core.symbol(input.text.toString());if(sym==null){input.error="Введите корректный тикер";return};d.dismiss();editAsset(Asset(sym,list=if(mode=="portfolio")"portfolio" else "watch"))}
-        wide(c,button("Добавить тикер вручную"){manual()});wide(c,button("Закрыть"){d.dismiss()});input.addTextChangedListener(object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){val q=s.toString().trim();val token=++generation;pending?.let{h.removeCallbacks(it)};results.removeAllViews();if(q.length<2)return;results.addView(label("Поиск…",13,muted));val job=Runnable{net.submit{val res=runCatching{Market.search(q)};h.post{if(token!=generation||!d.isShowing)return@post;results.removeAllViews();res.onSuccess{hits->if(hits.isEmpty())results.addView(label("Ничего не найдено",13,muted));hits.forEach{hit->wide(results,button("${hit.symbol}  ·  ${hit.name}\n${hit.exchange}"){d.dismiss();editAsset(Asset(hit.symbol,hit.name,if(mode=="portfolio")"portfolio" else "watch"))})}}.onFailure{results.addView(label("Поиск недоступен. Можно ввести тикер вручную.",13,red))}}}};pending=job;h.postDelayed(job,450)};override fun afterTextChanged(e:Editable?){} });d.setOnDismissListener{generation++;pending?.let{h.removeCallbacks(it)}}
+    private fun search(){
+        val(d,c)=modal("Найти акцию")
+        val input=field("Название или тикер");wide(c,input,4)
+        val status=label("Введите название компании или тикер",12,muted);wide(c,status,4)
+        val results=vertical();wide(c,results,4)
+        val saved=store.quotes().associateBy{it.symbol}
+        val assets=store.assets()
+        val displayed=linkedMapOf<String,Quote>()
+        displayed.putAll(saved)
+        var generation=0
+        var pending:Runnable?=null
+        var request:java.util.concurrent.Future<*>?=null
+        val targetList=if(mode=="portfolio")"portfolio" else "watch"
+        data class ResultViews(val price:TextView,val change:TextView,val trend:ImageView)
+        val views=linkedMapOf<String,ResultViews>()
+        fun update(hitSymbol:String,q:Quote?){
+            val row=views[hitSymbol]?:return
+            val percent=q?.percent;val tint=changeColor(percent)
+            val stale=q!=null&&Core.stale(q.fetched,System.currentTimeMillis(),store.prefs.getLong("interval",15))
+            row.price.text=if(q==null)"—" else (if(stale)"~ " else "")+Format.money(q.price)+" "+q.currency
+            row.price.setTextColor(if(percent==null||percent==0.0)fg else tint)
+            row.change.text=if(q==null)"Нет цены" else Format.change(percent)
+            row.change.setTextColor(tint)
+            row.trend.setImageDrawable(glyph(when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.trend_up_compact;else->R.drawable.trend_down_compact},tint,18))
+            row.trend.contentDescription=when{percent==null->"Тренд неизвестен";percent>0->"Рост";percent<0->"Падение";else->"Без изменений"}
+        }
+        fun open(hit:SearchHit){
+            val quote=displayed[hit.symbol]
+            d.dismiss()
+            editAsset(Asset(hit.symbol,hit.name,targetList,currency=quote?.currency.orEmpty()))
+        }
+        fun renderHits(hits:List<SearchHit>){
+            results.removeAllViews();views.clear()
+            for(hit in hits){
+                val row=horizontal().apply{background=ripple(card,12);setPadding(dp(10),dp(6),dp(8),dp(6));minimumHeight=dp(48)}
+                val left=vertical()
+                val heading=horizontal()
+                heading.addView(label(hit.symbol,14,fg,true).apply{maxLines=1;includeFontPadding=false})
+                if(hit.exchange.isNotBlank())weight(heading,label(hit.exchange,10,muted).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;includeFontPadding=false})
+                left.addView(heading)
+                left.addView(label(hit.name.ifBlank{hit.symbol},11,muted).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;includeFontPadding=false})
+                weight(row,left)
+                val trend=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_INSIDE}
+                row.addView(trend,LinearLayout.LayoutParams(dp(26),dp(24)).apply{marginStart=dp(3);marginEnd=dp(3)})
+                val right=vertical().apply{gravity=Gravity.END}
+                val price=label("—",14,fg,true).apply{gravity=Gravity.END;maxLines=1;includeFontPadding=false}
+                val movement=label("Нет цены",11,muted,true).apply{gravity=Gravity.END;maxLines=1;includeFontPadding=false}
+                right.addView(price);right.addView(movement)
+                row.addView(right,LinearLayout.LayoutParams(-2,-2))
+                views[hit.symbol]=ResultViews(price,movement,trend)
+                SearchPolicy.newest(displayed[hit.symbol],hit.quote)?.let{displayed[hit.symbol]=it}
+                update(hit.symbol,displayed[hit.symbol])
+                row.isClickable=true;row.setOnClickListener{open(hit)}
+                wide(results,row,4)
+            }
+        }
+        fun manual(){
+            val sym=Core.symbol(input.text.toString())
+            if(sym==null){input.error="Введите корректный тикер";return}
+            d.dismiss();editAsset(Asset(sym,list=targetList,currency=displayed[sym]?.currency.orEmpty()))
+        }
+        val footer=horizontal()
+        val manualButton=button("Добавить вручную"){manual()};textIcon(manualButton,R.drawable.lucide_plus,accent,14);weight(footer,manualButton,1.5f)
+        weight(footer,button("Закрыть"){d.dismiss()});wide(c,footer,0)
+        input.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
+                val query=s.toString().trim();val token=++generation
+                pending?.let{ui.removeCallbacks(it)};request?.cancel(true)
+                results.removeAllViews();views.clear()
+                if(query.length<2){status.text="Введите не менее двух символов";return}
+                val local=SearchPolicy.local(assets,query,saved);renderHits(local)
+                status.text="Поиск…"
+                val job=Runnable{
+                    request=net.submit{
+                        val result=runCatching{Market.search(query)}
+                        val hits=SearchPolicy.rank((result.getOrNull().orEmpty()+local),query)
+                        ui.post{
+                            if(token==generation&&d.isShowing){
+                                renderHits(hits)
+                                status.text=when{hits.isEmpty()&&result.isFailure->"Поиск недоступен. Можно добавить тикер вручную.";hits.isEmpty()->"Ничего не найдено";result.isFailure->"Локальные результаты";else->"Найдено: ${hits.size} · получение котировок…"}
+                            }
+                        }
+                        if(Thread.currentThread().isInterrupted||hits.isEmpty())return@submit
+                        Market.searchQuotes(hits,saved){quote->ui.post{
+                            if(token==generation&&d.isShowing){SearchPolicy.newest(displayed[quote.symbol],quote)?.let{displayed[quote.symbol]=it};update(quote.symbol,displayed[quote.symbol])}
+                        }}
+                        ui.post{if(token==generation&&d.isShowing)status.text="Найдено: ${hits.size} · котировок: ${hits.count{displayed[it.symbol]!=null}}"}
+                    }
+                }
+                pending=job;ui.postDelayed(job,500)
+            }
+            override fun afterTextChanged(e:Editable?){}
+        })
+        d.setOnDismissListener{generation++;pending?.let{ui.removeCallbacks(it)};request?.cancel(true)}
     }
     private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint()};wide(c,show)
         val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);StockWidget.updateAll(this);Refresh.now(this);mode=kind;d.dismiss();render()};fillButton(save,accent,10);val saveTint=if(dark)bg else Color.WHITE

@@ -6,7 +6,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
-data class SearchHit(val symbol:String,val name:String,val exchange:String)
 class RateLimitException:java.io.IOException("HTTP 429")
 class BatchUnavailable:java.io.IOException("Пакетный источник недоступен")
 object Market {
@@ -19,7 +18,7 @@ object Market {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=5000;c.readTimeout=7000;c.instanceFollowRedirects=false
-            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.5")
+            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.6")
             c.setRequestProperty("Accept","application/json, text/plain, */*")
             session.get(uri,emptyMap()).forEach{(k,v)->c.setRequestProperty(k,v.joinToString("; "))}
             val code=c.responseCode
@@ -63,7 +62,7 @@ object Market {
         var error:Exception?=null
         for(host in listOf("query1.finance.yahoo.com","query2.finance.yahoo.com")) {
             val c=URL("https://$host$path").openConnection() as HttpURLConnection
-            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.5");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
+            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.6");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
         };throw error?:java.io.IOException("Нет данных")
     }
     private fun JSONObject.num(k:String)=optDouble(k).takeIf{it.isFinite()}
@@ -99,9 +98,55 @@ object Market {
         synchronized(historyCache){historyCache[key]=HistoryCacheEntry(android.os.SystemClock.elapsedRealtime(),value)}
         return value
     }
+    private val searchCache=object:LinkedHashMap<String,Quote>(64,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Quote>?)=size>128
+    }
+    @Volatile private var searchBatchRetryAt=0L
+    @Volatile private var searchRateLimitUntil=0L
     fun search(query:String):List<SearchHit>{
-        val a=get("/v1/finance/search?q=${enc(query.take(80))}&quotesCount=12&newsCount=0&enableFuzzyQuery=true").getJSONArray("quotes")
-        return (0 until a.length()).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;if(o.optString("quoteType")!="EQUITY")return@mapNotNull null;val sym=Core.symbol(o.optString("symbol"))?:return@mapNotNull null;SearchHit(sym,o.optString("longname",o.optString("shortname",sym)),o.optString("exchDisp",o.optString("exchange")))}.distinctBy{it.symbol}
+        val a=get("/v1/finance/search?q=${enc(query.take(80))}&quotesCount=15&newsCount=0&enableFuzzyQuery=true").getJSONArray("quotes")
+        val hits=(0 until a.length()).mapNotNull{i->
+            val o=a.optJSONObject(i)?:return@mapNotNull null
+            if(o.optString("quoteType")!="EQUITY")return@mapNotNull null
+            val sym=Core.symbol(o.optString("symbol"))?:return@mapNotNull null
+            val name=o.optString("longname",o.optString("shortname",sym))
+            val price=o.num("regularMarketPrice")
+            val time=o.optLong("regularMarketTime")*1000
+            val currency=o.optString("currency")
+            val quote=if(price!=null&&price>=0&&time>0&&currency.isNotBlank())Quote(sym,name,price,o.num("regularMarketPreviousClose")?:o.num("regularMarketChange")?.let{price-it},currency,time,System.currentTimeMillis()) else null
+            SearchHit(sym,name,o.optString("exchDisp",o.optString("exchange")),quote)
+        }
+        return SearchPolicy.rank(hits,query)
+    }
+    fun searchQuotes(hits:List<SearchHit>,saved:Map<String,Quote>,onQuote:(Quote)->Unit){
+        val now=System.currentTimeMillis()
+        val known=linkedMapOf<String,Quote>()
+        hits.forEach{hit->
+            val cached=synchronized(searchCache){searchCache[hit.symbol]}
+            SearchPolicy.newest(SearchPolicy.newest(saved[hit.symbol],cached),hit.quote)?.let{known[hit.symbol]=it}
+        }
+        known.values.forEach(onQuote)
+        fun receive(q:Quote){
+            known[q.symbol]=SearchPolicy.newest(known[q.symbol],q)?:q
+            synchronized(searchCache){searchCache[q.symbol]=known.getValue(q.symbol)}
+            onQuote(known.getValue(q.symbol))
+        }
+        if(Thread.currentThread().isInterrupted||now<searchRateLimitUntil)return
+        val due=SearchPolicy.due(hits,known,now)
+        if(due.isEmpty())return
+        if(now>=searchBatchRetryAt){
+            try{batch(due,known).forEach(::receive)}
+            catch(_:RateLimitException){searchRateLimitUntil=now+120_000L;return}
+            catch(_:Exception){searchBatchRetryAt=now+600_000L}
+        }
+        // Never start an unbounded per-result request loop on search.
+        val start=android.os.SystemClock.elapsedRealtime()
+        for(symbol in SearchPolicy.due(hits,known,System.currentTimeMillis()).take(SearchPolicy.FALLBACK_LIMIT)){
+            if(Thread.currentThread().isInterrupted||android.os.SystemClock.elapsedRealtime()-start>12_000L)break
+            try{receive(quote(symbol))}
+            catch(_:RateLimitException){searchRateLimitUntil=System.currentTimeMillis()+120_000L;break}
+            catch(_:Exception){}
+        }
     }
     fun leaders(gainers:Boolean):List<Quote>{
         val id=if(gainers)"day_gainers" else "day_losers"

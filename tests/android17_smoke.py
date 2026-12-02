@@ -38,6 +38,7 @@ tree = dump()
 assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
 assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.iter("node")), "Compact trend icon not rendered"
 nodes=list(tree.iter("node"))
+assert any("цена покупки: 10.00 USD" in n.attrib.get("content-desc","") for n in nodes), "Purchase price missing"
 def right_edge(node):
     return int(re.findall(r"\d+",node.attrib["bounds"])[2])
 price=next(n for n in nodes if n.attrib.get("text")=="12.00 USD")
@@ -68,6 +69,20 @@ tap_desc("Период: День")
 assert any(n.attrib.get("content-desc")=="Период: День" and n.attrib.get("selected")=="true" for n in dump().iter("node")), "Chart range not selected"
 (out/"history-periods.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Закрыть")
+tap_desc("Добавить акцию")
+search=dump()
+field=next(n for n in search.iter("node") if n.attrib.get("class")=="android.widget.EditText")
+x1,y1,x2,y2=map(int,re.findall(r"\d+",field.attrib["bounds"]))
+adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+adb("shell","input","text","TEST01")
+time.sleep(2)
+search=dump()
+assert any(n.attrib.get("text")=="TEST01" for n in search.iter("node")), "Local search missing"
+assert any(n.attrib.get("text")=="12.00 USD" for n in search.iter("node")), "Search cached price missing"
+(out/"search.png").write_bytes(adb("exec-out","screencap","-p"))
+adb("shell","input","keyevent","4")
+time.sleep(1)
+if any(n.attrib.get("text")=="Найти акцию" for n in dump().iter("node")): tap_desc("Закрыть")
 tap_desc("Настройки")
 (out/"settings.png").write_bytes(adb("exec-out","screencap","-p"))
 adb("shell","input","keyevent","4")
