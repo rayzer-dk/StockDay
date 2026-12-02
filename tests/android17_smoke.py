@@ -47,6 +47,16 @@ assert right_edge(price)==right_edge(pnl)==right_edge(change), "Price, percentag
 (out/"light.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Переключить тему")
 (out/"dark.png").write_bytes(adb("exec-out","screencap","-p"))
+tap_desc("Редактировать TEST01")
+editor=dump()
+buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true") for t in ("Сохранить","Удалить","Закрыть")]
+bounds=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in buttons]
+assert len({(b[1],b[3]) for b in bounds})==1, "Editor actions not in one row"
+assert all(bounds[i][2]<=bounds[i+1][0] for i in range(2)), "Editor buttons overlap"
+(out/"editor.png").write_bytes(adb("exec-out","screencap","-p"))
+x1,y1,x2,y2=bounds[-1]
+adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+time.sleep(2)
 tap_desc("Настройки")
 (out/"settings.png").write_bytes(adb("exec-out","screencap","-p"))
 adb("shell","input","keyevent","4")

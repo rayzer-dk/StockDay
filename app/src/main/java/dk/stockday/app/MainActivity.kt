@@ -188,7 +188,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.3",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.4",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2).apply{if(position in 1..data.size)bottomMargin=dp(4)})
         }
     }
@@ -209,11 +209,11 @@ class MainActivity:AppCompatActivity(){
         }
         weight(r,left)
         val direction=when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.trend_up_compact;else->R.drawable.trend_down_compact}
-        val trendWidth=if(resources.configuration.screenWidthDp>=390)48 else if(resources.configuration.screenWidthDp>=320)36 else 28
+        val trendWidth=if(resources.configuration.screenWidthDp>=360)36 else 28
         r.addView(ImageView(this).apply{
-            setImageDrawable(glyph(direction,tint,trendWidth-4));scaleType=ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(glyph(direction,tint,22));scaleType=ImageView.ScaleType.CENTER_INSIDE
             contentDescription=when{percent==null->"Тренд: нет данных";percent>0->"Тренд: рост";percent<0->"Тренд: падение";else->"Тренд: без изменений"}
-        },LinearLayout.LayoutParams(dp(trendWidth),dp(26)).apply{marginStart=dp(3);marginEnd=dp(4)})
+        },LinearLayout.LayoutParams(dp(trendWidth),dp(24)).apply{marginStart=dp(3);marginEnd=dp(4)})
         val right=vertical().apply{gravity=Gravity.END}
         val price=label("${Format.money(q?.price)} ${q?.currency?.ifBlank{a?.currency.orEmpty()}?:a?.currency.orEmpty()}",15,if(percent==null||percent==0.0)fg else tint,true).apply{gravity=Gravity.END;includeFontPadding=false;maxLines=1}
         right.addView(price,LinearLayout.LayoutParams(-1,-2))
@@ -273,7 +273,19 @@ class MainActivity:AppCompatActivity(){
         wide(c,button("Добавить тикер вручную"){manual()});wide(c,button("Закрыть"){d.dismiss()});input.addTextChangedListener(object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){val q=s.toString().trim();val token=++generation;pending?.let{h.removeCallbacks(it)};results.removeAllViews();if(q.length<2)return;results.addView(label("Поиск…",13,muted));val job=Runnable{net.submit{val res=runCatching{Market.search(q)};h.post{if(token!=generation||!d.isShowing)return@post;results.removeAllViews();res.onSuccess{hits->if(hits.isEmpty())results.addView(label("Ничего не найдено",13,muted));hits.forEach{hit->wide(results,button("${hit.symbol}  ·  ${hit.name}\n${hit.exchange}"){d.dismiss();editAsset(Asset(hit.symbol,hit.name,if(mode=="portfolio")"portfolio" else "watch"))})}}.onFailure{results.addView(label("Поиск недоступен. Можно ввести тикер вручную.",13,red))}}}};pending=job;h.postDelayed(job,450)};override fun afterTextChanged(e:Editable?){} });d.setOnDismissListener{generation++;pending?.let{h.removeCallbacks(it)}}
     }
     private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint()};wide(c,show)
-        val actions=horizontal().apply{gravity=Gravity.CENTER};val save=iconBtn(R.drawable.lucide_check,"Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@iconBtn};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@iconBtn};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);StockWidget.updateAll(this);Refresh.now(this);mode=kind;d.dismiss();render()};fillButton(save,accent);save.iconTint=ColorStateList.valueOf(if(dark)bg else Color.WHITE);actions.addView(save,LinearLayout.LayoutParams(dp(56),dp(44)));if(existing!=null){val remove=iconBtn(R.drawable.lucide_trash,"Удалить из списка"){d.dismiss();val(confirm,box)=modal("Удалить ${item.symbol}?");wide(box,button("Удалить"){store.remove(item);StockWidget.updateAll(this);confirm.dismiss();render()});wide(box,button("Отмена"){confirm.dismiss()})};remove.iconTint=ColorStateList.valueOf(red);actions.addView(remove,LinearLayout.LayoutParams(dp(56),dp(44)).apply{marginStart=dp(12)})};actions.addView(iconBtn(R.drawable.lucide_close,"Закрыть"){d.dismiss()},LinearLayout.LayoutParams(dp(56),dp(44)).apply{marginStart=dp(12)});wide(c,actions)
+        val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);StockWidget.updateAll(this);Refresh.now(this);mode=kind;d.dismiss();render()};fillButton(save,accent,10);val saveTint=if(dark)bg else Color.WHITE
+        save.setTextColor(saveTint);textIcon(save,R.drawable.lucide_check,saveTint,14)
+        fun editorButton(v:MaterialButton,w:Float=1f){
+            v.textSize=11f;v.maxLines=1;v.setPadding(dp(3),0,dp(3),0);v.iconSize=dp(14);v.iconPadding=dp(3)
+            actions.addView(v,LinearLayout.LayoutParams(0,dp(44),w).apply{if(actions.childCount>0)marginStart=dp(6)})
+        }
+        editorButton(save,1.22f)
+        if(existing!=null){
+            val remove=button("Удалить"){d.dismiss();val(confirm,box)=modal("Удалить ${item.symbol}?");wide(box,button("Удалить"){store.remove(item);StockWidget.updateAll(this);confirm.dismiss();render()});wide(box,button("Отмена"){confirm.dismiss()})}
+            fillButton(remove,if(dark)color("#422E3B") else color("#F8E8EB"),10);remove.setTextColor(red);textIcon(remove,R.drawable.lucide_trash,red,14);editorButton(remove)
+        }
+        val close=button("Закрыть"){d.dismiss()};close.cornerRadius=dp(10);editorButton(close)
+        wide(c,actions)
     }
     private fun MaterialSwitch.buttonTint(){val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf());thumbTintList=ColorStateList(states,intArrayOf(accent,muted));trackTintList=ColorStateList(states,intArrayOf(if(dark)0xFF315D53.toInt() else 0xFFB4DED3.toInt(),if(dark)0xFF384957.toInt() else 0xFFD6DFE4.toInt()))}
     private fun widgetSettings(){
