@@ -6,6 +6,9 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: stockday-android-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,13 +34,13 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='11' versionName='0.2.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='12' versionName='0.2.1'"
           mkdir -p dist
-          cp "$APK" dist/StockDay_Android_v0.2.0.apk
-          cd dist && sha256sum StockDay_Android_v0.2.0.apk > SHA256SUMS.txt
+          cp "$APK" dist/StockDay_Android_v0.2.1.apk
+          cd dist && sha256sum StockDay_Android_v0.2.1.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: StockDay_Android_v0.2.0_APK
+          name: StockDay_Android_v0.2.1_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -48,17 +51,21 @@ jobs:
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
 
-  android17-smoke:
+  android-smoke:
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36, 37]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: StockDay_Android_v0.2.0_APK
+          name: StockDay_Android_v0.2.1_APK
           path: dist
-      - name: Android 17 emulator
+      - name: Android emulator API ${{ matrix.api }}
         shell: bash
         run: |
           set -euo pipefail
@@ -68,9 +75,16 @@ jobs:
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
           mkdir -p android17-report
-          sdkmanager --list > android17-report/sdk-packages.txt
-          sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-37;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name stockday17 --package 'system-images;android-37;google_apis;x86_64'
+          API="${{ matrix.api }}"
+          IMAGE="system-images;android-${API};google_apis;x86_64"
+          sdkmanager --list --channel=3 > android17-report/sdk-packages.txt
+          if [ "$API" = 37 ] && ! grep -Fq "$IMAGE" android17-report/sdk-packages.txt; then
+            echo "::warning::Android 17 image unavailable; Android 17 runtime test not performed"
+            echo "NOT TESTED: Android 17 SDK image unavailable" > android17-report/SKIPPED.txt
+            exit 0
+          fi
+          sdkmanager --install --channel=3 'platform-tools' 'emulator' "$IMAGE"
+          echo no | avdmanager create avd --force --name stockday17 --package "$IMAGE"
           mkdir -p android17-report
           emulator -avd stockday17 -no-window -no-audio -no-snapshot -gpu swiftshader -memory 4096 -cores 2 >android17-report/emulator.log 2>&1 &
           timeout 300 adb wait-for-device
@@ -79,12 +93,36 @@ jobs:
             sleep 4
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
           adb shell input keyevent 82
-          adb install -r dist/StockDay_Android_v0.2.0.apk
+          adb install -r dist/StockDay_Android_v0.2.1.apk
           python3 tests/android17_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: StockDay-Android17-report
+          name: StockDay-Android-${{ matrix.api }}-report
           path: android17-report/
+
+  publish:
+    needs: [build, android-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/android/v0.2.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StockDay_Android_v0.2.1_APK
+          path: dist
+      - name: Publish tested APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          if gh release view android-v0.2.1 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"
+            exit 1
+          fi
+          gh release create android-v0.2.1 StockDay_Android_v0.2.1.apk SHA256SUMS.txt --target "${GITHUB_SHA}" --title "StockDay Android 0.2.1" --notes "Scrollable stock widget, direct settings button, compact price trends. Debug-signed APK; Android 35/36 smoke tests required. Android 37 tested only when SDK image available."

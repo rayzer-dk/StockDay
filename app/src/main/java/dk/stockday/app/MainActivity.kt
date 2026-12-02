@@ -188,7 +188,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.0",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.1",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2))
         }
     }
@@ -208,7 +208,7 @@ class MainActivity:AppCompatActivity(){
                 r.addView(Spark(this,points,trend).apply{contentDescription="График последних закрытий"},LinearLayout.LayoutParams(dp(48),dp(30)).apply{marginStart=dp(4);marginEnd=dp(3)})
             }else{
                 val direction=when{percent==null||percent==0.0->R.drawable.lucide_minus;percent>0->R.drawable.lucide_up;else->R.drawable.lucide_down}
-                r.addView(ImageView(this).apply{setImageDrawable(glyph(direction,tint,24));scaleType=ImageView.ScaleType.CENTER_INSIDE;contentDescription=when{percent==null->"Нет данных";percent>0->"Рост";percent<0->"Падение";else->"Без изменений"}},LinearLayout.LayoutParams(dp(32),dp(30)).apply{marginStart=dp(4)})
+                r.addView(ImageView(this).apply{setImageDrawable(glyph(direction,tint,24));scaleType=ImageView.ScaleType.CENTER_INSIDE;contentDescription=when{percent==null->"Нет данных";percent>0->"Рост";percent<0->"Падение";else->"Без изменений"}},LinearLayout.LayoutParams(dp(48),dp(30)).apply{marginStart=dp(4)})
             }
         }
         val movement=label(Format.change(percent),12,tint,true).apply{includeFontPadding=false;gravity=Gravity.END}

@@ -36,6 +36,7 @@ assert "Status: ok" in result, result
 time.sleep(3)
 tree = dump()
 assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
+assert any(n.attrib.get("content-desc")=="График последних закрытий" for n in tree.iter("node")), "Compact price graph not rendered"
 (out/"light.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Переключить тему")
 (out/"dark.png").write_bytes(adb("exec-out","screencap","-p"))
@@ -50,4 +51,4 @@ time.sleep(2)
 record("background-memory.txt","shell","dumpsys","meminfo",pkg)
 logs=record("crashes.txt","logcat","-d","-b","crash")
 assert "Process: "+pkg not in logs, logs
-print("Android 17 startup, synthetic portfolio, theme toggle, settings and background smoke checks passed")
+print("Android startup, synthetic portfolio, theme toggle, settings and background smoke checks passed")
