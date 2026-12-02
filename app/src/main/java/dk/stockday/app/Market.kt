@@ -8,13 +8,62 @@ import java.util.Locale
 
 data class SearchHit(val symbol:String,val name:String,val exchange:String)
 class RateLimitException:java.io.IOException("HTTP 429")
+class BatchUnavailable:java.io.IOException("Пакетный источник недоступен")
 object Market {
+    private val session=java.net.CookieManager(null,java.net.CookiePolicy.ACCEPT_ORIGINAL_SERVER)
+    private var crumb:String?=null
+    private var sessionAt=0L
+    private val batchLock=Any()
+    private fun sessionGet(url:String):Pair<Int,String>{
+        val uri=java.net.URI(url)
+        val c=URL(url).openConnection() as HttpURLConnection
+        try{
+            c.connectTimeout=5000;c.readTimeout=7000;c.instanceFollowRedirects=false
+            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.1.9")
+            c.setRequestProperty("Accept","application/json, text/plain, */*")
+            session.get(uri,emptyMap()).forEach{(k,v)->c.setRequestProperty(k,v.joinToString("; "))}
+            val code=c.responseCode
+            session.put(uri,c.headerFields.filterKeys{it!=null})
+            if(code==429)throw RateLimitException()
+            val body=(if(code in 200..299)c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty()
+            return code to body
+        }finally{c.disconnect()}
+    }
+    private fun ensureSession():String{
+        val now=System.currentTimeMillis()
+        if(crumb!=null&&now-sessionAt<3_600_000L)return crumb!!
+        session.cookieStore.removeAll();sessionGet("https://fc.yahoo.com/")
+        val (code,token)=sessionGet("https://query1.finance.yahoo.com/v1/test/getcrumb")
+        if(code!=200||token.isBlank()||token.length>128||token.any{it.isWhitespace()}||token.contains("<"))throw BatchUnavailable()
+        crumb=token;sessionAt=now;return token
+    }
+    fun batch(symbols:List<String>,cached:Map<String,Quote>):List<Quote> = synchronized(batchLock){
+        val valid=symbols.mapNotNull(Core::symbol).distinct().take(50)
+        if(valid.isEmpty())return@synchronized emptyList()
+        val path="https://query1.finance.yahoo.com/v7/finance/quote?symbols="+enc(valid.joinToString(","))+"&formatted=false"
+        var response=sessionGet(path+(crumb?.let{"&crumb="+enc(it)}?:""))
+        if(response.first==401||response.first==403){crumb=null;response=sessionGet(path+"&crumb="+enc(ensureSession()))}
+        if(response.first!=200)throw BatchUnavailable()
+        val arr=JSONObject(response.second).optJSONObject("quoteResponse")?.optJSONArray("result")?:throw BatchUnavailable()
+        val now=System.currentTimeMillis()
+        val out=(0 until arr.length()).mapNotNull{i->
+            val o=arr.optJSONObject(i)?:return@mapNotNull null
+            val symbol=Core.symbol(o.optString("symbol"))?.takeIf{it in valid}?:return@mapNotNull null
+            val price=o.num("regularMarketPrice")?:return@mapNotNull null
+            val time=o.optLong("regularMarketTime")*1000
+            if(price<0||time<=0)return@mapNotNull null
+            val prior=cached[symbol];if(prior!=null&&prior.time>time)return@mapNotNull null
+            Quote(symbol,o.optString("longName",o.optString("shortName",prior?.name?:symbol)),price,o.num("regularMarketPreviousClose")?:o.num("regularMarketChange")?.let{price-it},o.optString("currency",prior?.currency.orEmpty()),time,now,prior?.history.orEmpty())
+        }.distinctBy{it.symbol}
+        if(out.isEmpty())throw BatchUnavailable()
+        out
+    }
     private fun enc(s:String)=URLEncoder.encode(s,"UTF-8")
     private fun get(path:String):JSONObject {
         var error:Exception?=null
         for(host in listOf("query1.finance.yahoo.com","query2.finance.yahoo.com")) {
             val c=URL("https://$host$path").openConnection() as HttpURLConnection
-            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.1.3");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
+            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.1.9");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
         };throw error?:java.io.IOException("Нет данных")
     }
     private fun JSONObject.num(k:String)=optDouble(k).takeIf{it.isFinite()}

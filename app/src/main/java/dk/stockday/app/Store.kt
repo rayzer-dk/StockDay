@@ -32,5 +32,14 @@ class Store(context: Context) {
     private fun decode(o:JSONObject):Quote? {val sym=Core.symbol(o.optString("symbol"))?:return null;val price=o.num("price")?:return null;val h=o.optJSONArray("history")?:JSONArray();return Quote(sym,o.optString("name"),price,o.num("previous"),o.optString("currency"),o.optLong("time"),o.optLong("fetched"),(0 until h.length()).mapNotNull{h.optDouble(it).takeIf(Double::isFinite)})}
     fun quotes(key:String="quotes"):List<Quote> = synchronized(lock){val a=array(prefs.getString(key,null));(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let(::decode)}}
     fun saveQuotes(q:List<Quote>,key:String="quotes",merge:Boolean=true)=synchronized(lock){val items=if(merge)(quotes(key)+q).associateBy{it.symbol}.values else q;val arr=JSONArray();items.forEach{arr.put(json(it))};prefs.edit().putString(key,arr.toString()).apply()}
+    fun commitRefresh(q:List<Quote>,leaders:Map<String,List<Quote>>,message:String,success:Boolean,complete:Boolean,calls:Int)=synchronized(lock){
+        val e=prefs.edit();val now=System.currentTimeMillis()
+        fun write(key:String,items:Collection<Quote>){val a=JSONArray();items.forEach{a.put(json(it))};e.putString(key,a.toString())}
+        if(q.isNotEmpty())write("quotes",(quotes()+q).associateBy{it.symbol}.values)
+        leaders.forEach{(key,items)->write(key,items)}
+        e.putLong("attempt",now).putString("status",message).putInt("last_refresh_requests",calls)
+        if(success)e.putLong("updated",now);if(complete)e.putLong("complete",now)
+        e.apply()
+    }
     fun setStatus(message:String,success:Boolean,complete:Boolean=success)=synchronized(lock){val e=prefs.edit().putLong("attempt",System.currentTimeMillis()).putString("status",message);if(success)e.putLong("updated",System.currentTimeMillis());if(complete)e.putLong("complete",System.currentTimeMillis());e.apply()}
 }

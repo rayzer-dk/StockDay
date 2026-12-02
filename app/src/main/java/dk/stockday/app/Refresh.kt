@@ -18,28 +18,56 @@ object Refresh {
 }
 class QuoteWorker(c:Context,p:WorkerParameters):Worker(c,p){
     companion object {private val lock=java.util.concurrent.locks.ReentrantLock()}
-    override fun doWork():ListenableWorker.Result { if(!lock.tryLock())return ListenableWorker.Result.retry();try{return refresh()}finally{lock.unlock()}}
+    override fun doWork():ListenableWorker.Result {if(!lock.tryLock())return ListenableWorker.Result.success();try{return refresh()}finally{lock.unlock()}}
     private fun refresh():ListenableWorker.Result {
-        val s=Store(applicationContext);val manual=inputData.getBoolean("manual",false)
-        if(!manual&&!s.prefs.getBoolean("auto",true))return ListenableWorker.Result.success()
-        val assets=s.assets().distinctBy{it.symbol};var ok=0;var bad=0;var rateLimited=false
-        val start=android.os.SystemClock.elapsedRealtime();val budget=TimeUnit.MINUTES.toMillis(if(manual) 7 else 2)
-        val cached=s.quotes().associateBy{it.symbol};val results=mutableListOf<Quote>();val fresh=mutableListOf<Quote>();val economy=s.prefs.getBoolean("economy",true);val now=System.currentTimeMillis();val due=assets.filter{manual||!economy||now-(cached[it.symbol]?.fetched?:0L)>=s.prefs.getLong("interval",15)*60_000L-30_000L}
-        s.prefs.edit().putString("status","Обновление…").apply()
+        val c=applicationContext;val s=Store(c);val p=s.prefs;val manual=inputData.getBoolean("manual",false)
+        if(!manual&&!p.getBoolean("auto",true))return ListenableWorker.Result.success()
+        val now=System.currentTimeMillis()
+        if(now<p.getLong("rate_limit_until",0L)){s.setStatus("Лимит источника · обновление отложено",false,false);return ListenableWorker.Result.success()}
+        val economy=p.getBoolean("economy",true);val interval=p.getLong("interval",15).coerceIn(15,1440)
+        val cached=s.quotes().associateBy{it.symbol};val assets=s.assets().distinctBy{it.symbol}
+        val due=RefreshPolicy.due(assets.map{it.symbol},cached.mapValues{it.value.fetched},now,if(manual)60_000L else interval*60_000L-30_000L)
+        val leaderDue=p.getBoolean("leaders",true)&&now-p.getLong("leaders_attempt",0L)>=(if(manual)60_000L else if(economy)3_600_000L else interval*60_000L)
+        if(due.isEmpty()&&!leaderDue){s.setStatus("Данные актуальны",false,false);return ListenableWorker.Result.success()}
+        val start=android.os.SystemClock.elapsedRealtime();val budget=TimeUnit.SECONDS.toMillis(if(manual)100 else 65)
+        fun canRun()=!isStopped&&android.os.SystemClock.elapsedRealtime()-start<budget
+        val fresh=linkedMapOf<String,Quote>();val leaders=linkedMapOf<String,List<Quote>>();var rateLimited=false
+        var batchAvailable=now>=p.getLong("batch_retry_at",0L)
+        var calls=0
+        p.edit().putString("status","Обновление…").apply()
         try {
-            for(a in due.sortedBy{cached[it.symbol]?.fetched?:0L}){
-                if(isStopped||rateLimited||android.os.SystemClock.elapsedRealtime()-start>budget){bad++;continue}
-                try{val quote=Market.quote(a.symbol);results+=quote;fresh+=quote;ok++;if(results.size>=10){s.saveQuotes(results.toList());results.clear()}}
-                catch(_:RateLimitException){rateLimited=true;bad++}catch(_:Exception){bad++}
+            if(batchAvailable)for(group in due.chunked(50)){
+                if(!canRun()||rateLimited)break
+                try{calls++;Market.batch(group,cached).forEach{fresh[it.symbol]=it}}
+                catch(_:RateLimitException){rateLimited=true;break}
+                catch(_:Exception){batchAvailable=false;p.edit().putLong("batch_retry_at",now+3_600_000L).apply();break}
             }
-            if(results.isNotEmpty())s.saveQuotes(results)
-            if(!isStopped&&s.prefs.getBoolean("leaders",true)&&(manual||!economy||now-s.prefs.getLong("leaders_attempt",0L)>=3_600_000L))for(key in listOf("gainers","losers")){
-                if(rateLimited||android.os.SystemClock.elapsedRealtime()-start>budget){bad++;continue}
-                try {s.prefs.edit().putLong("leaders_attempt",now).apply();val q=Market.leaders(key=="gainers");s.saveQuotes(q,key,false);ok++}
-                catch(_:RateLimitException){rateLimited=true;bad++}catch(_:Exception){bad++}
+            // Avoid an avalanche of individual requests when the unofficial batch endpoint is unavailable.
+            val remaining=due.filterNot{it in fresh}
+            val fallback=RefreshPolicy.fallback(remaining,p.getInt("fallback_cursor",0),if(manual)24 else 12)
+            var attempted=0
+            for(symbol in fallback){
+                if(!canRun()||rateLimited)break
+                attempted++;calls++
+                try{val q=Market.quote(symbol);val prior=cached[symbol];if(prior==null||q.time>=prior.time)fresh[symbol]=q}
+                catch(_:RateLimitException){rateLimited=true;break}catch(_:Exception){}
             }
-            if(fresh.isNotEmpty())PriceAlerts.publish(applicationContext,s,fresh);if(!isStopped&&ok==0&&bad==0&&assets.isNotEmpty())s.setStatus("Данные актуальны",false,false) else if(!isStopped)s.setStatus(Core.refreshStatus(ok,bad,false),ok>0,bad==0&&ok>0) else if(ok>0)s.setStatus("Частично обновлено; повтор при следующем запуске",true,false) else s.setStatus("Обновление отложено Android",false,false)
-        }finally{StockWidget.updateAll(applicationContext)}
-        return if(isStopped||(!rateLimited&&ok==0&&bad>0&&runAttemptCount<2))ListenableWorker.Result.retry() else ListenableWorker.Result.success()
+            if(remaining.isNotEmpty())p.edit().putInt("fallback_cursor",(p.getInt("fallback_cursor",0).coerceAtLeast(0)+attempted)%remaining.size).apply()
+            if(leaderDue&&!rateLimited&&canRun()){
+                p.edit().putLong("leaders_attempt",now).apply()
+                for(key in listOf("gainers","losers")){
+                    if(!canRun()||rateLimited)break
+                    try{calls++;leaders[key]=Market.leaders(key=="gainers")}
+                    catch(_:RateLimitException){rateLimited=true}catch(_:Exception){}
+                }
+            }
+            if(rateLimited)p.edit().putLong("rate_limit_until",now+30*60_000L).apply()
+            val failed=due.size-fresh.size+(if(leaderDue)2-leaders.size else 0)
+            val ok=fresh.size+leaders.size
+            val status=when{rateLimited->"Лимит источника · обновлено ${fresh.size}/${due.size}";isStopped->"Обновление отложено Android";failed==0->"Обновлено";ok>0->"Частично обновлено · ${fresh.size}/${due.size}";else->"Источник недоступен"}
+            s.commitRefresh(fresh.values.toList(),leaders,status,ok>0,failed==0&&!isStopped,calls)
+            if(fresh.isNotEmpty())PriceAlerts.publish(c,s,fresh.values.toList())
+        }finally{if(fresh.isNotEmpty()||leaders.isNotEmpty())StockWidget.updateAll(c)}
+        return ListenableWorker.Result.success()
     }
 }

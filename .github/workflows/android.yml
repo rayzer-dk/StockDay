@@ -31,13 +31,13 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='9' versionName='0.1.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='10' versionName='0.1.9'"
           mkdir -p dist
-          cp "$APK" dist/StockDay_Android_v0.1.8.apk
-          cd dist && sha256sum StockDay_Android_v0.1.8.apk > SHA256SUMS.txt
+          cp "$APK" dist/StockDay_Android_v0.1.9.apk
+          cd dist && sha256sum StockDay_Android_v0.1.9.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: StockDay_Android_v0.1.8_APK
+          name: StockDay_Android_v0.1.9_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: StockDay_Android_v0.1.8_APK
+          name: StockDay_Android_v0.1.9_APK
           path: dist
       - name: Android 17 emulator
         shell: bash
@@ -67,6 +67,8 @@ jobs:
           export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
+          mkdir -p android17-report
+          sdkmanager --list > android17-report/sdk-packages.txt
           sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-37;google_apis;x86_64'
           echo no | avdmanager create avd --force --name stockday17 --package 'system-images;android-37;google_apis;x86_64'
           mkdir -p android17-report
@@ -79,7 +81,7 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
           adb shell input keyevent 82
-          adb install -r dist/StockDay_Android_v0.1.8.apk
+          adb install -r dist/StockDay_Android_v0.1.9.apk
           python3 tests/android17_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
