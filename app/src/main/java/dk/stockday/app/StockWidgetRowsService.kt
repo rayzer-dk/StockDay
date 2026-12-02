@@ -56,7 +56,7 @@ class StockWidgetRowsService:RemoteViewsService(){
                 setTextViewText(R.id.widget_price,Format.money(q?.price)+" "+q?.currency.orEmpty())
                 setTextViewText(R.id.widget_change,direction+Format.change(percent))
                 setTextColor(R.id.widget_symbol,if(stale)muted else fg)
-                setTextColor(R.id.widget_price,fg)
+                setTextColor(R.id.widget_price,when{percent==null->fg;percent>0->green;percent<0->red;else->fg})
                 setTextColor(R.id.widget_change,when{percent==null->muted;percent>0->green;percent<0->red;else->fg})
                 setOnClickFillInIntent(R.id.widget_row,Intent().putExtra("symbol",row.first))
             }
