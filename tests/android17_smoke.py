@@ -55,7 +55,23 @@ buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.at
 bounds=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in buttons]
 assert len({(b[1],b[3]) for b in bounds})==1, "Editor actions not in one row"
 assert all(bounds[i][2]<=bounds[i+1][0] for i in range(2)), "Editor buttons overlap"
+assert any("соответствующие виджеты" in n.attrib.get("text","") for n in editor.iter("node")), "Widget selection hint missing"
 (out/"editor.png").write_bytes(adb("exec-out","screencap","-p"))
+# Verify persisted per-stock widget selection rather than only testing the filter function.
+widget_switch=next(n for n in editor.iter("node") if n.attrib.get("text")=="Показывать в виджете" and n.attrib.get("checkable")=="true")
+assert widget_switch.attrib.get("checked")=="true"
+x1,y1,x2,y2=map(int,re.findall(r"\d+",widget_switch.attrib["bounds"]))
+adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+time.sleep(.5)
+x1,y1,x2,y2=bounds[0]
+adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+time.sleep(2)
+tap_desc("Редактировать TEST01")
+editor=dump()
+widget_switch=next(n for n in editor.iter("node") if n.attrib.get("text")=="Показывать в виджете" and n.attrib.get("checkable")=="true")
+assert widget_switch.attrib.get("checked")=="false", "Widget selection not persisted"
+buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true") for t in ("Сохранить","Удалить","Закрыть")]
+bounds=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in buttons]
 x1,y1,x2,y2=bounds[-1]
 adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 time.sleep(2)

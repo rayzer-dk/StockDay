@@ -10,8 +10,10 @@ import android.widget.RemoteViewsService
 object WidgetRows {
     fun select(assets:List<Asset>, quotes:List<Quote>, mode:String, all:Boolean):List<Pair<String,Quote?>> {
         val bySymbol=quotes.associateBy{it.symbol}
-        return assets.filter{(all||it.widget)&&(mode=="all"||it.list==mode)}.distinctBy{it.symbol}.map{it.symbol to bySymbol[it.symbol]}
+        return assets.filter{(if(mode=="marked")it.widget else all||it.widget)&&(mode in setOf("all","marked")||it.list==mode)}.distinctBy{it.symbol}.map{it.symbol to bySymbol[it.symbol]}
     }
+    fun shouldApplySelection(mode:String,list:String)=mode=="all"||mode==list
+    fun appMode(mode:String)=if(mode=="marked")"all" else mode
     fun read(s:Store,id:Int):List<Pair<String,Quote?>> {
         val p=s.prefs
         val mode=p.getString("mode_$id","portfolio")?:"portfolio"
