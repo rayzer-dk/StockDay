@@ -7,7 +7,8 @@ data class Quote(val symbol: String, val name: String, val price: Double, val pr
     val percent: Double? get() = previous?.takeIf { it.isFinite() && it > 0 }?.let { (price / it - 1) * 100 }?.takeIf { it.isFinite() }
 }
 object Core {
-    fun symbol(s: String) = s.trim().uppercase(Locale.ROOT).takeIf { it.matches(Regex("[A-Z0-9^][A-Z0-9.^=_-]{0,29}")) }
+    private val tickerPattern=Regex("[A-Z0-9^][A-Z0-9.^=_-]{0,29}")
+    fun symbol(s: String) = s.trim().uppercase(Locale.ROOT).takeIf { it.matches(tickerPattern) }
     fun list(s: String) = if (s.trim().lowercase(Locale.ROOT) in setOf("portfolio", "holding", "holdings", "портфель")) "portfolio" else "watch"
     fun number(s: String?) = s?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
     fun merge(old: List<Asset>, incoming: List<Asset>): List<Asset> {
