@@ -31,13 +31,13 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='7' versionName='0.1.6'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='8' versionName='0.1.7'"
           mkdir -p dist
-          cp "$APK" dist/StockDay_Android_v0.1.6.apk
-          cd dist && sha256sum StockDay_Android_v0.1.6.apk > SHA256SUMS.txt
+          cp "$APK" dist/StockDay_Android_v0.1.7.apk
+          cd dist && sha256sum StockDay_Android_v0.1.7.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: StockDay_Android_v0.1.6_APK
+          name: StockDay_Android_v0.1.7_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
