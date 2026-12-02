@@ -1,6 +1,14 @@
 package dk.stockday.app
 
-import android.app.Activity
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.SharedPreferences
@@ -20,10 +28,13 @@ import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.Drawable
 import android.content.res.Configuration
 
-class MainActivity:Activity(){
+class MainActivity:AppCompatActivity(){
     private lateinit var store:Store
     private lateinit var root:LinearLayout
-    private var currentScroll:ScrollView?=null
+    private var currentScroll:RecyclerView?=null
+    private data class StockRow(val asset:Asset?,val quote:Quote?,val symbol:String,val name:String)
+    private var rows=mutableListOf<StockRow>()
+    private var animationBaseline=emptyMap<String,Double>()
     private var swipe:SwipeRefreshLayout?=null
     private var lastPrices=emptyMap<String,Double>()
     private var animatedPrices=0
@@ -57,22 +68,31 @@ class MainActivity:Activity(){
     private fun ripple(base:Int,r:Int=10)=RippleDrawable(ColorStateList.valueOf(if(dark)0x2461D9AD else 0x19087F69),if(base==card)glass(r) else shape(base,r),shape(Color.WHITE,r))
     private fun clearRipple()=RippleDrawable(ColorStateList.valueOf(if(dark)0x2861D9AD else 0x18087F69),null,shape(Color.WHITE,12))
     private fun glyph(id:Int,c:Int=accent,size:Int=20):Drawable?=getDrawable(id)?.mutate()?.apply{setTint(c);setBounds(0,0,dp(size),dp(size))}
-    private fun iconBtn(id:Int,description:String,on:()->Unit)=ImageButton(this).apply{
-        setImageDrawable(glyph(id,accent,20));scaleType=ImageView.ScaleType.CENTER;setPadding(0,0,0,0);background=clearRipple();contentDescription=description;minimumWidth=dp(44);minimumHeight=dp(44);if(android.os.Build.VERSION.SDK_INT>=26)tooltipText=description;setOnClickListener{on()}
+    private fun themed()=ContextThemeWrapper(this,if(dark)R.style.StockDayDark else R.style.StockDayLight)
+    private fun iconBtn(id:Int,description:String,on:()->Unit)=MaterialButton(themed()).apply{
+        text="";icon=glyph(id,accent,20);iconTint=ColorStateList.valueOf(accent);iconSize=dp(20);iconGravity=MaterialButton.ICON_GRAVITY_TEXT_START;iconPadding=0
+        setInsetTop(0);setInsetBottom(0);setPadding(0,0,0,0);minWidth=0;minHeight=0;minimumWidth=0;minimumHeight=0;cornerRadius=dp(18);strokeWidth=0;elevation=0f
+        backgroundTintList=ColorStateList.valueOf(Color.TRANSPARENT);rippleColor=ColorStateList.valueOf(if(dark)0x2861D9AD else 0x18087F69)
+        contentDescription=description;tooltipText=description;setOnClickListener{on()}
     }
     private fun addIcon(parent:LinearLayout,id:Int,description:String,on:()->Unit){parent.addView(iconBtn(id,description,on),LinearLayout.LayoutParams(dp(44),dp(44)).apply{if(parent.childCount>0)marginStart=dp(2)})}
-    private fun textIcon(v:TextView,id:Int,c:Int=accent,size:Int=16){v.setCompoundDrawables(glyph(id,c,size),null,null,null);v.compoundDrawablePadding=dp(5)}
-    private fun button(s:String,on:()->Unit)=TextView(this).apply{text=s;setTextColor(accent);textSize=13f;gravity=Gravity.CENTER;setTypeface(null,Typeface.BOLD);minHeight=dp(42);setPadding(dp(8),dp(4),dp(8),dp(4));background=ripple(if(dark)color("#243547") else color("#E8F0F2"),10);isClickable=true;isFocusable=true;when(s){"Сохранить","Применить","OK"->textIcon(this,R.drawable.lucide_check);"Закрыть","Отмена"->textIcon(this,R.drawable.lucide_close);"Найти акцию"->textIcon(this,R.drawable.lucide_search);"Удалить","Удалить из списка"->textIcon(this,R.drawable.lucide_trash)};setOnClickListener{on()}}
+    private fun textIcon(v:TextView,id:Int,c:Int=accent,size:Int=16){if(v is MaterialButton){v.icon=glyph(id,c,size);v.iconTint=ColorStateList.valueOf(c);v.iconSize=dp(size);v.iconPadding=dp(4);v.iconGravity=MaterialButton.ICON_GRAVITY_TEXT_START}else{v.setCompoundDrawables(glyph(id,c,size),null,null,null);v.compoundDrawablePadding=dp(5)}}
+    private fun button(s:String,on:()->Unit)=MaterialButton(themed()).apply{
+        text=s;isAllCaps=false;setTextColor(accent);textSize=13f;gravity=Gravity.CENTER;setTypeface(null,Typeface.BOLD);minHeight=dp(44);minimumHeight=dp(44);minWidth=0;minimumWidth=0;setInsetTop(0);setInsetBottom(0);setPadding(dp(6),0,dp(6),0);cornerRadius=dp(14);strokeWidth=0;elevation=0f
+        backgroundTintList=ColorStateList.valueOf(if(dark)color("#243547") else color("#E8F0F2"));rippleColor=ColorStateList.valueOf(if(dark)0x2861D9AD else 0x18087F69)
+        when(s){"Сохранить","Применить","OK"->textIcon(this,R.drawable.lucide_check);"Закрыть","Отмена"->textIcon(this,R.drawable.lucide_close);"Найти акцию"->textIcon(this,R.drawable.lucide_search);"Удалить","Удалить из списка"->textIcon(this,R.drawable.lucide_trash)};setOnClickListener{on()}
+    }
+    private fun fillButton(v:MaterialButton,c:Int,r:Int=14){v.backgroundTintList=ColorStateList.valueOf(c);v.cornerRadius=dp(r)}
     private fun requestRefresh(){swipe?.isRefreshing=true;Refresh.now(this);ui.postDelayed({if(store.prefs.getString("status","")!="Обновление…")swipe?.isRefreshing=false},2500)}
     private fun switchTheme(){store.prefs.edit().putBoolean("theme",!dark).apply();animatePage=true;render()}
     private fun navigate(key:String){mode=key;selected=null;filter="";animatePage=true;render()}
-    private fun moveChevron(v:TextView,id:Int,c:Int){v.setCompoundDrawables(null,null,glyph(id,c,15),null);v.compoundDrawablePadding=dp(3)}
-    private fun wide(parent:LinearLayout,v:View,margin:Int=6){parent.addView(v,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(margin)})}
+    private fun moveChevron(v:TextView,id:Int,c:Int){if(v is MaterialButton){textIcon(v,id,c,15);v.iconGravity=MaterialButton.ICON_GRAVITY_TEXT_END}else{v.setCompoundDrawables(null,null,glyph(id,c,15),null);v.compoundDrawablePadding=dp(3)}}
+    private fun wide(parent:LinearLayout,v:View,margin:Int=6){val child=if(v is TextInputEditText){TextInputLayout(themed(),null,com.google.android.material.R.attr.textInputOutlinedStyle).apply{hint=v.hint;v.hint=null;boxBackgroundMode=TextInputLayout.BOX_BACKGROUND_OUTLINE;setBoxCornerRadii(dp(12).toFloat(),dp(12).toFloat(),dp(12).toFloat(),dp(12).toFloat());boxStrokeColor=accent;defaultHintTextColor=ColorStateList.valueOf(muted);addView(v,LinearLayout.LayoutParams(-1,-2))}}else v;parent.addView(child,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(margin)})}
     private fun block(parent:LinearLayout):LinearLayout=vertical().apply{background=glass();setPadding(dp(10),dp(if(compact)6 else 10),dp(8),dp(if(compact)6 else 10));wide(parent,this,4)}
     private fun weight(parent:LinearLayout,v:View,w:Float=1f){parent.addView(v,LinearLayout.LayoutParams(0,-2,w).apply{if(parent.childCount>0)marginStart=dp(4)})}
     private fun changeColor(n:Double?)=when{n==null->muted;n>0->green;n<0->red;else->muted}
     private fun render(){
-        val previousY=if(renderedMode==mode)currentScroll?.scrollY?:0 else 0;renderedMode=mode;palette();animatedPrices=0
+        val previousState=if(renderedMode==mode)currentScroll?.layoutManager?.onSaveInstanceState() else null;renderedMode=mode;palette();animatedPrices=0;animationBaseline=lastPrices;rows=mutableListOf()
         val frame=vertical().apply{background=backdrop()}
         val chrome=vertical().apply{setPadding(dp(10),dp(2),dp(10),dp(4));background=glass(18,238)}
         frame.addView(chrome)
@@ -87,29 +107,28 @@ class MainActivity:Activity(){
             val active=key==mode||(key=="gainers"&&mode=="losers")||(key=="portfolio"&&mode=="all")
             val v=button(name){navigate(key)};v.minHeight=dp(40);v.textSize=12f;v.maxLines=1
             val tint=if(active){if(dark)bg else Color.WHITE}else muted
-            v.setTextColor(tint);v.background=if(active)ripple(accent,19) else clearRipple();textIcon(v,id,tint,15)
+            v.setTextColor(tint);fillButton(v,if(active)accent else Color.TRANSPARENT,19);textIcon(v,id,tint,15)
             if(resources.configuration.screenWidthDp<350){v.textSize=11f;v.setPadding(dp(3),dp(3),dp(3),dp(3))}
             weight(tabs,v)
         };wide(chrome,tabs,3)
         val status=store.prefs.getString("status","Нет котировок").orEmpty();val updated=store.prefs.getLong("updated",0)
         val line=horizontal();weight(line,label((if(updated>0)"Данные: ${Format.date(updated)} · " else "")+status,11,muted).apply{maxLines=2})
-        if(status=="Обновление…"){val progress=ProgressBar(this,null,android.R.attr.progressBarStyleSmall).apply{indeterminateTintList=ColorStateList.valueOf(accent)};line.addView(progress,LinearLayout.LayoutParams(dp(18),dp(18)))}
+        if(status=="Обновление…"){val progress=CircularProgressIndicator(themed()).apply{isIndeterminate=true;indicatorSize=dp(18);trackThickness=dp(2);setIndicatorColor(accent)};line.addView(progress,LinearLayout.LayoutParams(dp(18),dp(18)))}
         wide(chrome,line,0)
         val pull=SwipeRefreshLayout(this).apply{setColorSchemeColors(accent);setProgressBackgroundColorSchemeColor(card)}
-        val scroll=ScrollView(this).apply{isFillViewport=true;setBackgroundColor(Color.TRANSPARENT);isVerticalScrollBarEnabled=false}
-        root=vertical().apply{setPadding(dp(10),dp(4),dp(10),dp(8));setBackgroundColor(Color.TRANSPARENT)}
-        scroll.addView(root);pull.addView(scroll,android.view.ViewGroup.LayoutParams(-1,-1));frame.addView(pull,LinearLayout.LayoutParams(-1,0,1f));setContentView(frame)
+        val scroll=RecyclerView(this).apply{layoutManager=LinearLayoutManager(this@MainActivity);setBackgroundColor(Color.TRANSPARENT);isVerticalScrollBarEnabled=false;setPadding(dp(10),dp(4),dp(10),dp(8));clipToPadding=false;itemAnimator=null}
+        root=vertical().apply{setBackgroundColor(Color.TRANSPARENT)}
+        pull.addView(scroll,android.view.ViewGroup.LayoutParams(-1,-1));frame.addView(pull,LinearLayout.LayoutParams(-1,0,1f));setContentView(frame)
         swipe=pull;currentScroll=scroll;pull.setOnChildScrollUpCallback{_,_->scroll.canScrollVertically(-1)};pull.setOnRefreshListener{requestRefresh()};pull.isRefreshing=status=="Обновление…"
-        scroll.post{scroll.scrollTo(0,previousY)}
-        if(animatePage){animatePage=false;root.alpha=0.65f;root.animate().alpha(1f).setDuration(150).start()}
+        if(animatePage){animatePage=false;scroll.alpha=0.65f;scroll.animate().alpha(1f).setDuration(150).start()}
         frame.setOnApplyWindowInsetsListener{v,i->if(android.os.Build.VERSION.SDK_INT>=30){val a=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom)}else{v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom)};i}
         frame.requestApplyInsets();if(android.os.Build.VERSION.SDK_INT>=30)window.insetsController?.setSystemBarsAppearance(if(dark)0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         val assets=store.assets();val quotes=store.quotes().associateBy{it.symbol}
         if(mode in setOf("gainers","losers")){
-            val row=horizontal();for((key,name,id) in listOf(Triple("gainers","Рост",R.drawable.lucide_up),Triple("losers","Падение",R.drawable.lucide_down))){val v=button(name){navigate(key)};val tint=if(key=="gainers")green else red;v.setTextColor(tint);textIcon(v,id,tint);v.background=ripple(if(mode==key) (if(dark)color("#293E45") else color("#DAECE7")) else card);weight(row,v)};wide(root,row,4)
+            val row=horizontal();for((key,name,id) in listOf(Triple("gainers","Рост",R.drawable.lucide_up),Triple("losers","Падение",R.drawable.lucide_down))){val v=button(name){navigate(key)};val tint=if(key=="gainers")green else red;v.setTextColor(tint);textIcon(v,id,tint);fillButton(v,if(mode==key) (if(dark)color("#293E45") else color("#DAECE7")) else Color.TRANSPARENT);weight(row,v)};wide(root,row,4)
             wide(root,label("Топ-10 · рынок США (выборка Yahoo)",12,muted,true),4);val q=store.quotes(mode)
             if(q.isEmpty())wide(block(root),label("Нет данных. Обновите котировки.",15,muted))
-            q.forEach{item->quoteCard(null,item,item.symbol,item.name){editAsset(Asset(item.symbol,item.name,"watch"))}}
+            q.forEach{item->rows.add(StockRow(null,item,item.symbol,item.name))}
         }else{
             val list=assets.filter{mode=="all"||it.list==mode};val display=(if(mode=="all")list.distinctBy{it.symbol} else list).filter{filter.isBlank()||it.symbol.contains(filter,true)||it.name.contains(filter,true)}
             if(mode=="portfolio"){
@@ -121,13 +140,25 @@ class MainActivity:Activity(){
             val actions=horizontal().apply{background=glass(20,180);setPadding(dp(9),0,dp(2),0)};weight(actions,label("${display.size}/${list.size}",12,muted,true));addIcon(actions,R.drawable.lucide_plus,"Добавить акцию"){search()};addIcon(actions,R.drawable.lucide_download,"Импорт"){importFile()};addIcon(actions,R.drawable.lucide_upload,"Экспорт"){exportFile()};addIcon(actions,if(filter.isBlank())R.drawable.lucide_search else R.drawable.lucide_check,"Фильтр списка"){listFilter()};addIcon(actions,R.drawable.lucide_sort,"Сортировка"){sortDialog()};wide(root,actions,4)
             if(display.isEmpty()&&list.isNotEmpty()){val empty=block(root);empty.addView(label("Ничего не найдено",16,fg,true));wide(empty,button("Сбросить фильтр"){filter="";render()})}
             if(list.isEmpty()){val empty=block(root);empty.addView(label("Список пока пуст",17,fg,true));empty.addView(label("Найдите компанию по названию или тикеру либо импортируйте файл.",14,muted));wide(empty,button("Найти акцию"){search()})}
-            val order=when(sort){"name"->compareBy<Asset>{it.name.lowercase()};"up"->compareByDescending<Asset>{quotes[it.symbol]?.percent?:Double.NEGATIVE_INFINITY};"down"->compareBy<Asset>{quotes[it.symbol]?.percent?:Double.POSITIVE_INFINITY};"price"->compareByDescending<Asset>{quotes[it.symbol]?.price?:Double.NEGATIVE_INFINITY};else->compareBy<Asset>{it.symbol}};display.sortedWith(compareBy<Asset>{if(it.symbol==selected)0 else 1}.then(order).thenBy{it.symbol}).forEach{a->quoteCard(a,quotes[a.symbol],a.symbol,a.name){editAsset(a)}}
+            val order=when(sort){"name"->compareBy<Asset>{it.name.lowercase()};"up"->compareByDescending<Asset>{quotes[it.symbol]?.percent?:Double.NEGATIVE_INFINITY};"down"->compareBy<Asset>{quotes[it.symbol]?.percent?:Double.POSITIVE_INFINITY};"price"->compareByDescending<Asset>{quotes[it.symbol]?.price?:Double.NEGATIVE_INFINITY};else->compareBy<Asset>{it.symbol}};display.sortedWith(compareBy<Asset>{if(it.symbol==selected)0 else 1}.then(order).thenBy{it.symbol}).forEach{a->rows.add(StockRow(a,quotes[a.symbol],a.symbol,a.name))}
         }
-        wide(root,label("Yahoo Finance · возможна задержка · StockDay 0.1.5",10,muted),0)
+        scroll.adapter=StockRowsAdapter(root,rows.toList(),animationBaseline)
+        if(previousState!=null)scroll.layoutManager?.onRestoreInstanceState(previousState)
         lastPrices=(quotes.values+store.quotes("gainers")+store.quotes("losers")).associate{it.symbol to it.price}
     }
-    private fun quoteCard(a:Asset?,q:Quote?,symbol:String,name:String,click:()->Unit){
-        val v=vertical().apply{background=ripple(card,14);setPadding(dp(10),dp(3),dp(4),dp(3));wide(root,this,3)}
+    private inner class StockRowsAdapter(private val header:LinearLayout,private val data:List<StockRow>,private val before:Map<String,Double>):RecyclerView.Adapter<StockRowsAdapter.Holder>(){
+        inner class Holder(val container:FrameLayout):RecyclerView.ViewHolder(container)
+        override fun getItemCount()=data.size+2
+        override fun getItemViewType(position:Int)=when(position){0->0;data.size+1->2;else->1}
+        override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
+        override fun onBindViewHolder(holder:Holder,position:Int){
+            holder.container.removeAllViews()
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.1.6",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2))
+        }
+    }
+    private fun quoteCard(a:Asset?,q:Quote?,symbol:String,name:String,old:Double?,click:()->Unit):View{
+        val v=vertical().apply{background=ripple(card,14);setPadding(dp(10),dp(3),dp(4),dp(3))}
         val r=horizontal();val left=vertical();left.addView(label(symbol,15,fg,true).apply{includeFontPadding=false})
         left.addView(label(name.ifBlank{q?.name.orEmpty()}.ifBlank{symbol},11,muted).apply{maxLines=if(compact)1 else 2;ellipsize=android.text.TextUtils.TruncateAt.END;includeFontPadding=false})
         weight(r,left)
@@ -146,20 +177,21 @@ class MainActivity:Activity(){
         if(!compact||stale||q==null){val info=if(q==null)"Нет котировки" else (if(compact)"Устаревшие данные" else "Данные: ${Format.date(q.fetched)}"+(if(stale)" · устарели" else ""));v.addView(label(info,10,muted).apply{includeFontPadding=false})}
         if(a?.widget==true&&!compact){val badge=label("В виджете",10,muted);textIcon(badge,R.drawable.lucide_monitor,muted,12);v.addView(badge)}
         v.isClickable=true;v.setOnClickListener{click()}
-        val old=lastPrices[symbol];if(q!=null&&old!=null&&old!=q.price&&animatedPrices<12){animatedPrices++;price.setTextColor(if(q.price>old)green else red);price.animate().alpha(0.55f).setDuration(110).withEndAction{price.animate().alpha(1f).setDuration(200).withEndAction{price.setTextColor(fg)}.start()}.start()}
+        if(q!=null&&old!=null&&old!=q.price&&animatedPrices<12){animatedPrices++;price.setTextColor(if(q.price>old)green else red);price.animate().alpha(0.55f).setDuration(110).withEndAction{price.animate().alpha(1f).setDuration(200).withEndAction{price.setTextColor(fg)}.start()}.start()}
+        return v
     }
     private fun listFilter(){val(d,c)=modal("Фильтр акций");val input=field("Название или тикер",filter);wide(c,input);wide(c,button("Применить"){filter=input.text.toString().trim();d.dismiss();render()});wide(c,button("Сбросить"){filter="";d.dismiss();render()})}
     private fun sortDialog(){val(d,c)=modal("Сортировка");for((key,name) in listOf("ticker" to "Тикер А–Я","name" to "Название А–Я","up" to "Рост: сначала лидеры","down" to "Падение: сначала лидеры","price" to "Цена: по убыванию"))wide(c,button((if(sort==key)"✓ " else "")+name){sort=key;d.dismiss();render()})}
-    private fun modal(title:String):Pair<Dialog,LinearLayout>{dialog?.dismiss();val d=Dialog(this,if(dark)android.R.style.Theme_Material_Dialog_NoActionBar else android.R.style.Theme_Material_Light_Dialog_NoActionBar);dialog=d;val scroll=ScrollView(this);val content=vertical().apply{background=glass(24,255);setPadding(dp(14),dp(12),dp(14),dp(10))};scroll.addView(content);val head=horizontal();weight(head,label(title,19,fg,true));addIcon(head,R.drawable.lucide_close,"Закрыть"){d.dismiss()};wide(content,head,4);d.setContentView(scroll);d.window?.setBackgroundDrawableResource(android.R.color.transparent);d.show();d.window?.setLayout((resources.displayMetrics.widthPixels-dp(32)).coerceAtMost(dp(520)), -2);d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);return d to content}
-    private fun field(hint:String,value:String="",numeric:Boolean=false)=EditText(this).apply{this.hint=hint;setText(value);setTextColor(fg);setHintTextColor(muted);textSize=14f;setSingleLine(true);if(numeric)inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; backgroundTintList=ColorStateList.valueOf(accent)}
+    private fun modal(title:String):Pair<Dialog,LinearLayout>{dialog?.dismiss();val d=BottomSheetDialog(themed());dialog=d;val scroll=ScrollView(this);val content=vertical().apply{background=glass(24,255);setPadding(dp(14),dp(12),dp(14),dp(10))};scroll.addView(content);val head=horizontal();weight(head,label(title,19,fg,true));addIcon(head,R.drawable.lucide_close,"Закрыть"){d.dismiss()};wide(content,head,4);d.setContentView(scroll);d.show();d.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED;d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);return d to content}
+    private fun field(hint:String,value:String="",numeric:Boolean=false)=TextInputEditText(themed()).apply{this.hint=hint;setText(value);setTextColor(fg);setHintTextColor(muted);textSize=14f;setSingleLine(true);if(numeric)inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;}
     private fun search(){val(d,c)=modal("Найти акцию");val input=field("Название или тикер");wide(c,input);val results=vertical();wide(c,results);val h=Handler(Looper.getMainLooper());var generation=0;var pending:Runnable?=null
         fun manual(){val sym=Core.symbol(input.text.toString());if(sym==null){input.error="Введите корректный тикер";return};d.dismiss();editAsset(Asset(sym,list=if(mode=="portfolio")"portfolio" else "watch"))}
         wide(c,button("Добавить тикер вручную"){manual()});wide(c,button("Закрыть"){d.dismiss()});input.addTextChangedListener(object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){val q=s.toString().trim();val token=++generation;pending?.let{h.removeCallbacks(it)};results.removeAllViews();if(q.length<2)return;results.addView(label("Поиск…",13,muted));val job=Runnable{net.submit{val res=runCatching{Market.search(q)};h.post{if(token!=generation||!d.isShowing)return@post;results.removeAllViews();res.onSuccess{hits->if(hits.isEmpty())results.addView(label("Ничего не найдено",13,muted));hits.forEach{hit->wide(results,button("${hit.symbol}  ·  ${hit.name}\n${hit.exchange}"){d.dismiss();editAsset(Asset(hit.symbol,hit.name,if(mode=="portfolio")"portfolio" else "watch"))})}}.onFailure{results.addView(label("Поиск недоступен. Можно ввести тикер вручную.",13,red))}}}};pending=job;h.postDelayed(job,450)};override fun afterTextChanged(e:Editable?){} });d.setOnDismissListener{generation++;pending?.let{h.removeCallbacks(it)}}
     }
-    private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=Switch(this).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint()};wide(c,show)
+    private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint()};wide(c,show)
         wide(c,button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(shares.text.isNotBlank()&&n==null){shares.error="Некорректное число";return@button};if(cost.text.isNotBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);StockWidget.updateAll(this);Refresh.now(this);mode=kind;d.dismiss();render()});if(existing!=null)wide(c,button("Удалить из списка"){d.dismiss();val(confirm,box)=modal("Удалить ${item.symbol}?");wide(box,button("Удалить"){store.remove(item);StockWidget.updateAll(this);confirm.dismiss();render()});wide(box,button("Отмена"){confirm.dismiss()})});wide(c,button("Закрыть"){d.dismiss()})
     }
-    private fun Switch.buttonTint(){val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf());thumbTintList=ColorStateList(states,intArrayOf(accent,muted));trackTintList=ColorStateList(states,intArrayOf(if(dark)0xFF315D53.toInt() else 0xFFB4DED3.toInt(),if(dark)0xFF384957.toInt() else 0xFFD6DFE4.toInt()))}
+    private fun MaterialSwitch.buttonTint(){val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf());thumbTintList=ColorStateList(states,intArrayOf(accent,muted));trackTintList=ColorStateList(states,intArrayOf(if(dark)0xFF315D53.toInt() else 0xFFB4DED3.toInt(),if(dark)0xFF384957.toInt() else 0xFFD6DFE4.toInt()))}
     private fun widgetSettings(){
         val(d,c)=modal("Виджеты")
         val ids=StockWidget.ids(this)
@@ -175,7 +207,7 @@ class MainActivity:Activity(){
     }
     private fun settings(){
         val(d,c)=modal("Настройки")
-        fun toggle(t:String,key:String,default:Boolean)=Switch(this).apply{text=t;textSize=14f;setTextColor(fg);isChecked=store.prefs.getBoolean(key,default);buttonTint();minHeight=dp(42);wide(c,this,1)}
+        fun toggle(t:String,key:String,default:Boolean)=MaterialSwitch(themed()).apply{text=t;textSize=14f;setTextColor(fg);isChecked=store.prefs.getBoolean(key,default);buttonTint();minHeight=dp(42);wide(c,this,1)}
         val auto=toggle("Автообновление","auto",true);val market=toggle("Лидеры рынка","leaders",true);val theme=toggle("Тёмная тема","theme",false);val dense=toggle("Компактный список","compact",true)
         val intervals=listOf(15L,30L,60L,120L,360L);var minutes=store.prefs.getLong("interval",15).takeIf{it in intervals}?:15L
         val row=horizontal();weight(row,label("Интервал обновления",13,muted));val interval=button("$minutes мин"){}
@@ -189,7 +221,7 @@ class MainActivity:Activity(){
             wide(c,widgets,6)
         }
         val footer=horizontal();weight(footer,button("Отмена"){d.dismiss()})
-        val save=button("Сохранить"){store.prefs.edit().putBoolean("auto",auto.isChecked).putBoolean("leaders",market.isChecked).putBoolean("theme",theme.isChecked).putBoolean("compact",dense.isChecked).putLong("interval",minutes).apply();Refresh.schedule(this,true);if(auto.isChecked)Refresh.now(this);d.dismiss();animatePage=true;render()};save.background=ripple(accent);val saveTint=if(dark)bg else Color.WHITE;save.setTextColor(saveTint);textIcon(save,R.drawable.lucide_check,saveTint);weight(footer,save);wide(c,footer,0)
+        val save=button("Сохранить"){store.prefs.edit().putBoolean("auto",auto.isChecked).putBoolean("leaders",market.isChecked).putBoolean("theme",theme.isChecked).putBoolean("compact",dense.isChecked).putLong("interval",minutes).apply();Refresh.schedule(this,true);if(auto.isChecked)Refresh.now(this);d.dismiss();animatePage=true;render()};fillButton(save,accent);val saveTint=if(dark)bg else Color.WHITE;save.setTextColor(saveTint);textIcon(save,R.drawable.lucide_check,saveTint);weight(footer,save);wide(c,footer,0)
     }
     private fun importFile(){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),101)}
     private fun exportFile(){startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"StockDay_${mode}.csv"),102)}

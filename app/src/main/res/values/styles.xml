@@ -1,1 +1,5 @@
-<resources><style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#087F69</item><item name="android:windowLightStatusBar">true</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">#F4F7F9</item></style></resources>
+<resources>
+<style name="AppTheme" parent="Theme.Material3.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="colorPrimary">#087F69</item><item name="android:windowLightStatusBar">true</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">#EAF0F5</item></style>
+<style name="StockDayLight" parent="Theme.Material3.Light.NoActionBar"><item name="colorPrimary">#087F69</item><item name="colorOnPrimary">#FFFFFF</item><item name="colorSurface">#F5F8FA</item><item name="colorOnSurface">#152839</item></style>
+<style name="StockDayDark" parent="Theme.Material3.Dark.NoActionBar"><item name="colorPrimary">#61D9AD</item><item name="colorOnPrimary">#101822</item><item name="colorSurface">#1B2A38</item><item name="colorOnSurface">#EDF4FA</item></style>
+</resources>
