@@ -2,16 +2,33 @@ package dk.stockday.app
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.*
-import android.view.ViewGroup
 class WidgetConfigActivity:Activity(){
-    override fun onCreate(b:Bundle?){super.onCreate(b);setResult(RESULT_CANCELED);val id=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);if(id==AppWidgetManager.INVALID_APPWIDGET_ID||AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider!=android.content.ComponentName(this,StockWidget::class.java)){finish();return}
-        val s=Store(this);val p=s.prefs;val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24.dp(),40.dp(),24.dp(),24.dp())};setContentView(root)
-        fun heading(t:String){root.addView(TextView(this).apply{text=t;textSize=18f;setPadding(0,12.dp(),0,8.dp())})}
-        heading("Настройки виджета");val modes=listOf("portfolio","watch","all","gainers","losers");val names=listOf("Портфель","Наблюдение","Все акции","Лидеры роста (США)","Лидеры падения (США)");val sp=Spinner(this);sp.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,names);sp.setSelection(modes.indexOf(p.getString("mode_$id","portfolio")).coerceAtLeast(0));root.addView(sp)
-        val dark=Switch(this).apply{text="Тёмный фон";isChecked=p.getBoolean("dark_$id",true)};root.addView(dark);heading("Непрозрачность фона");val value=TextView(this);val bar=SeekBar(this).apply{max=100;progress=p.getInt("alpha_$id",92)};value.text="${bar.progress}%";root.addView(value);root.addView(bar);bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean){value.text="$v%"};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}})
-        root.addView(Button(this).apply{text="Сохранить";setOnClickListener{p.edit().putString("mode_$id",modes[sp.selectedItemPosition]).putBoolean("dark_$id",dark.isChecked).putInt("alpha_$id",bar.progress).apply();StockWidget.render(this@WidgetConfigActivity,id);Refresh.schedule(this@WidgetConfigActivity);if(p.getLong("updated",0)==0L)Refresh.now(this@WidgetConfigActivity);setResult(RESULT_OK,Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id));finish()}},ViewGroup.LayoutParams(-1,-2))
+    override fun onCreate(b:Bundle?){
+        super.onCreate(b);setResult(RESULT_CANCELED)
+        val id=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID)
+        if(id==AppWidgetManager.INVALID_APPWIDGET_ID||AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider!=android.content.ComponentName(this,StockWidget::class.java)){finish();return}
+        val p=Store(this).prefs;val night=p.getBoolean("theme",false);val fg=Color.parseColor(if(night)"#EDF4FA" else "#152839");val bg=Color.parseColor(if(night)"#101821" else "#F0F3F6");val surface=Color.parseColor(if(night)"#1A2735" else "#FFFFFF");val accent=Color.parseColor(if(night)"#61D9AD" else "#087F69")
+        val scroll=ScrollView(this).apply{setBackgroundColor(bg);isFillViewport=true}
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(16.dp(),12.dp(),16.dp(),16.dp())};scroll.addView(root);setContentView(scroll)
+        scroll.setOnApplyWindowInsetsListener{v,i->if(android.os.Build.VERSION.SDK_INT>=30){val x=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout());v.setPadding(x.left,x.top,x.right,x.bottom)}else{v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom)};i};scroll.requestApplyInsets()
+        if(android.os.Build.VERSION.SDK_INT>=30)window.insetsController?.setSystemBarsAppearance(if(night)0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        fun heading(t:String,size:Float=14f){root.addView(TextView(this).apply{text=t;textSize=size;setTextColor(fg);setTypeface(null,Typeface.BOLD);setPadding(0,8.dp(),0,4.dp())})}
+        heading("Настройки виджета",21f)
+        val modes=listOf("portfolio","watch","all","gainers","losers");val names=listOf("Портфель","Наблюдение","Все акции","Лидеры роста (США)","Лидеры падения (США)")
+        heading("Список акций");val group=RadioGroup(this);for((i,n) in names.withIndex())group.addView(RadioButton(this).apply{this.id=100+i;text=n;textSize=14f;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent);minHeight=40.dp()});group.check(100+modes.indexOf(p.getString("mode_$id","portfolio")).coerceAtLeast(0));root.addView(group)
+        val dark=Switch(this).apply{text="Тёмный фон виджета";setTextColor(fg);isChecked=p.getBoolean("dark_$id",true);thumbTintList=ColorStateList.valueOf(accent);minHeight=44.dp()};root.addView(dark)
+        heading("Непрозрачность фона");val value=TextView(this).apply{setTextColor(fg);gravity=Gravity.END};val bar=SeekBar(this).apply{max=100;progress=p.getInt("alpha_$id",92);progressTintList=ColorStateList.valueOf(accent);thumbTintList=ColorStateList.valueOf(accent)};value.text="${bar.progress}%";root.addView(value);root.addView(bar);bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean){value.text="$v%"};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}})
+        val save=TextView(this).apply{text="Сохранить";setTextColor(if(night)bg else Color.WHITE);textSize=14f;gravity=Gravity.CENTER;minHeight=46.dp();background=GradientDrawable().apply{setColor(accent);cornerRadius=10.dp().toFloat()};setOnClickListener{p.edit().putString("mode_$id",modes[(group.checkedRadioButtonId-100).coerceIn(0,modes.lastIndex)]).putBoolean("dark_$id",dark.isChecked).putInt("alpha_$id",bar.progress).apply();StockWidget.render(this@WidgetConfigActivity,id);Refresh.schedule(this@WidgetConfigActivity);if(p.getLong("updated",0)==0L)Refresh.now(this@WidgetConfigActivity);setResult(RESULT_OK,Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id));finish()}}
+        root.addView(save,LinearLayout.LayoutParams(-1,-2).apply{topMargin=12.dp()})
     }
     private fun Int.dp()=(this*resources.displayMetrics.density).toInt()
 }
