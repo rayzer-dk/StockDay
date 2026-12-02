@@ -31,17 +31,13 @@ class StockWidget:AppWidgetProvider(){
         fun updateAll(c:Context){val m=AppWidgetManager.getInstance(c);m.getAppWidgetIds(ComponentName(c,StockWidget::class.java)).forEach{render(c,it)}}
         fun render(c:Context,id:Int){
             val m=AppWidgetManager.getInstance(c);val s=Store(c);val p=s.prefs;val mode=p.getString("mode_$id","portfolio")?:"portfolio";val dark=p.getBoolean("dark_$id",true);val alpha=p.getInt("alpha_$id",75).coerceIn(0,100)
-            val fg=if(dark)Color.WHITE else Color.rgb(16,35,48);val muted=if(dark)0xFFBAC9D5.toInt() else 0xFF486277.toInt();val green=if(dark)0xFF56D6A0.toInt() else 0xFF087A50.toInt();val red=if(dark)0xFFFF8991.toInt() else 0xFFB72236.toInt()
+            val fg=if(dark)Color.WHITE else Color.rgb(16,35,48);val muted=if(dark)0xFFBAC9D5.toInt() else 0xFF486277.toInt()
             val rv=RemoteViews(c.packageName,R.layout.stock_widget)
             rv.setImageViewResource(android.R.id.background,(if(dark)darkGlass else lightGlass)[((alpha+2)/5).coerceIn(0,20)])
             rv.setTextColor(R.id.widget_empty,fg);rv.setTextColor(R.id.widget_time,muted)
             val showTime=p.getBoolean("time_$id",false)
-            val all=p.getBoolean("all_$id",false)
-            val q=s.quotes().associateBy{it.symbol}
-            val rows:List<Pair<String,Quote?>> = if(mode in setOf("gainers","losers"))s.quotes(mode).map{it.symbol to it} else s.assets().filter{(all||it.widget)&&(mode=="all"||it.list==mode)}.distinctBy{it.symbol}.map{it.symbol to q[it.symbol]}
-            val opts=m.getAppWidgetOptions(id);val h=opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,48)
-            val max=WidgetDensity.capacity(h,showTime)
-            val shown=rows.take(max)
+            val shown=WidgetRows.read(s,id)
+            val h=m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,48)
             rv.setViewVisibility(R.id.widget_time,if(showTime&&h>=55)View.VISIBLE else View.GONE)
             val fetched=shown.mapNotNull{it.second?.fetched?.takeIf{t->t>0}}.minOrNull()?:0L
             val status=p.getString("status","").orEmpty()
@@ -49,16 +45,20 @@ class StockWidget:AppWidgetProvider(){
             val stamp=if(fetched==0L) "Нет котировок" else "Данные ${Format.date(fetched)}"
             val hint=when{status=="Обновление…"->" · обновление";stale&&shown.isNotEmpty()->" · устарели";status.contains("недоступ")->" · ошибка";else->""}
             rv.setTextViewText(R.id.widget_time,stamp+hint)
-            rv.setViewVisibility(R.id.widget_empty,if(rows.isEmpty())View.VISIBLE else View.GONE)
+            rv.setViewVisibility(R.id.widget_empty,if(shown.isEmpty())View.VISIBLE else View.GONE)
             rv.setTextViewText(R.id.widget_empty,if(mode in setOf("gainers","losers"))"Нет данных рынка" else "Добавьте акции в StockDay")
             fun activity(symbol:String?=null,request:Int=id):PendingIntent {val i=Intent(c,MainActivity::class.java).setData(android.net.Uri.Builder().scheme("stockday").authority("widget").appendPath(id.toString()).appendPath(symbol?:"list").build()).putExtra("mode",mode).putExtra("symbol",symbol).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP);return PendingIntent.getActivity(c,request,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)}
             rv.setOnClickPendingIntent(R.id.widget_root,activity());rv.setOnClickPendingIntent(R.id.widget_empty,activity());rv.setOnClickPendingIntent(R.id.widget_time,activity())
-            val rr=intArrayOf(R.id.r0,R.id.r1,R.id.r2,R.id.r3,R.id.r4,R.id.r5,R.id.r6,R.id.r7,R.id.r8,R.id.r9)
-            val ss=intArrayOf(R.id.s0,R.id.s1,R.id.s2,R.id.s3,R.id.s4,R.id.s5,R.id.s6,R.id.s7,R.id.s8,R.id.s9)
-            val pp=intArrayOf(R.id.p0,R.id.p1,R.id.p2,R.id.p3,R.id.p4,R.id.p5,R.id.p6,R.id.p7,R.id.p8,R.id.p9)
-            val cc=intArrayOf(R.id.c0,R.id.c1,R.id.c2,R.id.c3,R.id.c4,R.id.c5,R.id.c6,R.id.c7,R.id.c8,R.id.c9)
-            for(i in 0..9){val row=shown.getOrNull(i);rv.setViewVisibility(rr[i],if(row==null)View.GONE else View.VISIBLE);if(row==null)continue;val qt=row.second;val isStale=qt!=null&&Core.stale(qt.fetched,System.currentTimeMillis(),p.getLong("interval",15));rv.setTextViewText(ss[i],row.first+(if(isStale)" ·" else ""));rv.setTextViewText(pp[i],Format.money(qt?.price)+" "+qt?.currency.orEmpty());rv.setTextViewText(cc[i],(when{qt?.percent==null->"";qt.percent!!>0->"↑ ";qt.percent!!<0->"↓ ";else->""})+Format.change(qt?.percent));rv.setTextColor(ss[i],if(isStale)muted else fg);rv.setTextColor(pp[i],fg);rv.setTextColor(cc[i],when{qt?.percent==null->muted;qt.percent!!>0->green;qt.percent!!<0->red;else->fg});rv.setOnClickPendingIntent(rr[i],activity(row.first,id*31+i+100000))}
+            val adapter=Intent(c,StockWidgetRowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
+                .setData(android.net.Uri.parse("stockday://rows/$id"))
+            rv.setRemoteAdapter(R.id.widget_list,adapter)
+            rv.setEmptyView(R.id.widget_list,R.id.widget_empty)
+            val templateIntent=Intent(c,MainActivity::class.java).setData(android.net.Uri.parse("stockday://widget/$id/row"))
+                .putExtra("mode",mode).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val templateFlags=PendingIntent.FLAG_UPDATE_CURRENT or (if(android.os.Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0)
+            rv.setPendingIntentTemplate(R.id.widget_list,PendingIntent.getActivity(c,id+200000,templateIntent,templateFlags))
             m.updateAppWidget(id,rv)
+            m.notifyAppWidgetViewDataChanged(id,R.id.widget_list)
         }
     }
 }
