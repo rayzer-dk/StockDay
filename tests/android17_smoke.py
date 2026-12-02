@@ -57,6 +57,17 @@ assert all(bounds[i][2]<=bounds[i+1][0] for i in range(2)), "Editor buttons over
 x1,y1,x2,y2=bounds[-1]
 adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 time.sleep(2)
+stock=next(n for n in dump().iter("node") if n.attrib.get("text")=="TEST01")
+x1,y1,x2,y2=map(int,re.findall(r"\d+",stock.attrib["bounds"]))
+adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+time.sleep(2)
+chart=dump()
+for period in ("День","Месяц","Квартал","Год","Всё время"):
+    assert any(n.attrib.get("content-desc")=="Период: "+period for n in chart.iter("node")), "Missing chart range "+period
+tap_desc("Период: День")
+assert any(n.attrib.get("content-desc")=="Период: День" and n.attrib.get("selected")=="true" for n in dump().iter("node")), "Chart range not selected"
+(out/"history-periods.png").write_bytes(adb("exec-out","screencap","-p"))
+tap_desc("Закрыть")
 tap_desc("Настройки")
 (out/"settings.png").write_bytes(adb("exec-out","screencap","-p"))
 adb("shell","input","keyevent","4")

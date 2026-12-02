@@ -188,7 +188,7 @@ class MainActivity:AppCompatActivity(){
         override fun onCreateViewHolder(parent:ViewGroup,viewType:Int):Holder=Holder(FrameLayout(this@MainActivity).apply{layoutParams=RecyclerView.LayoutParams(-1,-2)})
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.container.removeAllViews()
-            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.4",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
+            val child=when(position){0->header;data.size+1->label("Yahoo Finance · возможна задержка · StockDay 0.2.5",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))};else->{val row=data[position-1];quoteCard(row.asset,row.quote,row.symbol,row.name,before[row.symbol]){editAsset(row.asset?:Asset(row.symbol,row.name,"watch"))}}}
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2).apply{if(position in 1..data.size)bottomMargin=dp(4)})
         }
     }
@@ -242,24 +242,73 @@ class MainActivity:AppCompatActivity(){
         val top=horizontal();weight(top,label("${Format.money(q?.price)} ${q?.currency?:a?.currency.orEmpty()}",25,fg,true))
         val move=label(Format.change(q?.percent),14,changeColor(q?.percent),true)
         textIcon(move,when{q?.percent==null||q.percent==0.0->R.drawable.lucide_minus;q.percent!!>0->R.drawable.lucide_up;else->R.drawable.lucide_down},changeColor(q?.percent));top.addView(move);wide(c,top,8)
-        val history=q?.history.orEmpty().filter{it.isFinite()}
-        if(history.size>1){
-            wide(c,label("График · последние торговые сессии",12,muted),4)
-            val readout=label("Последнее закрытие: ${Format.money(history.last())}",13,fg,true)
-            wide(c,readout,2)
-            val spark=Spark(this,history,changeColor(q?.percent)){index,value->readout.text="Сессия ${index+1}/${history.size} · ${Format.money(value)} ${q?.currency.orEmpty()}"}
-            spark.contentDescription="График закрытия торговых сессий; проведите пальцем для выбора значения"
-            c.addView(spark,LinearLayout.LayoutParams(-1,dp(144)).apply{bottomMargin=dp(4)})
-            val bounds=horizontal();weight(bounds,label("Мин. ${Format.money(history.minOrNull())}",11,muted));bounds.addView(label("Макс. ${Format.money(history.maxOrNull())}",11,muted));wide(c,bounds,8)
-        }else{
-            val placeholder=label("Загрузить историю цены",12,accent,true);wide(c,placeholder,8)
-            placeholder.setOnClickListener{
-                placeholder.isEnabled=false;placeholder.text="Загрузка графика…"
-                net.submit{val result=runCatching{Market.quote(symbol)};ui.post{if(d.isShowing){result.onSuccess{newQuote->
-                    if(newQuote.history.size>1){d.dismiss();showQuote(a,newQuote,symbol,name,edit)}else{placeholder.text="История недоступна";placeholder.isEnabled=true}
-                }.onFailure{placeholder.text="Не удалось загрузить. Повторить";placeholder.isEnabled=true}}}}
+        val periods=HistoryPeriod.entries
+        val periodRow=horizontal()
+        val periodButtons=linkedMapOf<HistoryPeriod,MaterialButton>()
+        val graphArea=vertical()
+        var active=HistoryPeriod.MONTH
+        var generation=0
+        var pending:Runnable?=null
+        var request:java.util.concurrent.Future<*>?=null
+        fun highlight(){
+            periodButtons.forEach{(period,btn)->
+                val selected=period==active
+                btn.isSelected=selected
+                fillButton(btn,if(selected)accent else if(dark)color("#243547") else color("#E8F0F2"),10)
+                btn.setTextColor(if(selected){if(dark)bg else Color.WHITE}else fg)
             }
         }
+        fun display(history:PriceHistory){
+            graphArea.removeAllViews()
+            val points=history.points
+            val prices=points.map{it.price}
+            val currency=history.currency.ifBlank{q?.currency.orEmpty()}
+            val change=history.percent
+            val headline=horizontal()
+            weight(headline,label(history.period.title+" · изменение",11,muted))
+            headline.addView(label(Format.change(change),13,changeColor(change),true));wide(graphArea,headline,4)
+            val readout=label("${history.date(points.lastIndex)} · ${Format.money(prices.last())} $currency",13,fg,true)
+            wide(graphArea,readout,2)
+            if(points.size>1){
+                val spark=Spark(this,prices,changeColor(change)){index,value->readout.text="${history.date(index)} · ${Format.money(value)} $currency"}
+                spark.contentDescription="График цены за период ${history.period.title}"
+                graphArea.addView(spark,LinearLayout.LayoutParams(-1,dp(170)).apply{bottomMargin=dp(4)})
+                val dates=horizontal();weight(dates,label(history.date(0),10,muted));dates.addView(label(history.date(points.lastIndex),10,muted));wide(graphArea,dates,4)
+            }else wide(graphArea,label("За период доступна одна котировка",12,muted),4)
+            val bounds=horizontal();weight(bounds,label("Мин. ${Format.money(prices.minOrNull())}",11,muted));bounds.addView(label("Макс. ${Format.money(prices.maxOrNull())}",11,muted));wide(graphArea,bounds,6)
+            if(history.period==HistoryPeriod.DAY)wide(graphArea,label("Время торговой площадки",10,muted),4)
+            if(history.period==HistoryPeriod.ALL)wide(graphArea,label("Месячные котировки · вся доступная история",10,muted),4)
+        }
+        fun load(period:HistoryPeriod){
+            active=period;highlight()
+            val token=++generation
+            pending?.let{ui.removeCallbacks(it)};request?.cancel(true)
+            graphArea.removeAllViews()
+            wide(graphArea,label("Загрузка истории…",13,muted).apply{gravity=Gravity.CENTER;minHeight=dp(120)},4)
+            val job=Runnable{
+                request=net.submit{
+                    val result=runCatching{Market.history(symbol,period)}
+                    ui.post{
+                        if(!d.isShowing||token!=generation)return@post
+                        result.onSuccess{display(it)}.onFailure{
+                            graphArea.removeAllViews()
+                            val message=if(it is RateLimitException)"Лимит источника. Попробуйте позже." else "История недоступна"
+                            wide(graphArea,label(message,12,muted).apply{gravity=Gravity.CENTER;minHeight=dp(56)},4)
+                            wide(graphArea,button("Повторить"){load(period)},4)
+                        }
+                    }
+                }
+            }
+            pending=job;ui.postDelayed(job,180)
+        }
+        periods.forEach{period->
+            val btn=button(period.title){load(period)}.apply{textSize=10.5f;maxLines=1;setPadding(dp(2),0,dp(2),0);contentDescription="Период: ${period.title}"}
+            periodButtons[period]=btn
+            periodRow.addView(btn,LinearLayout.LayoutParams(0,dp(40),if(period==HistoryPeriod.ALL)1.3f else 1f).apply{if(periodRow.childCount>0)marginStart=dp(3)})
+        }
+        wide(c,periodRow,8);wide(c,graphArea,4)
+        d.setOnDismissListener{generation++;pending?.let{ui.removeCallbacks(it)};request?.cancel(true)}
+        load(active)
         if(a?.list=="portfolio"){wide(c,label("P/L ${Format.money(q?.let{Core.pnl(a,it)})} ${q?.currency.orEmpty()}",14,changeColor(q?.let{Core.pnl(a,it)}),true),4)}
         wide(c,label("Котировка: ${Format.date(q?.time?:0L)} · Yahoo Finance",11,muted),8)
         val action=button(if(a==null)"Добавить акцию" else "Редактировать"){d.dismiss();edit()};textIcon(action,if(a==null)R.drawable.lucide_plus else R.drawable.lucide_pencil);wide(c,action,0)

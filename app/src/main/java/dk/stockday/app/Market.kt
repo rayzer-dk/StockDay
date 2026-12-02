@@ -19,7 +19,7 @@ object Market {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=5000;c.readTimeout=7000;c.instanceFollowRedirects=false
-            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.1.9")
+            c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.5")
             c.setRequestProperty("Accept","application/json, text/plain, */*")
             session.get(uri,emptyMap()).forEach{(k,v)->c.setRequestProperty(k,v.joinToString("; "))}
             val code=c.responseCode
@@ -63,7 +63,7 @@ object Market {
         var error:Exception?=null
         for(host in listOf("query1.finance.yahoo.com","query2.finance.yahoo.com")) {
             val c=URL("https://$host$path").openConnection() as HttpURLConnection
-            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.1.9");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
+            try {c.connectTimeout=6000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.setRequestProperty("User-Agent","Mozilla/5.0 (Android) StockDay/0.2.5");c.setRequestProperty("Accept","application/json");val code=c.responseCode;if(code!=200)throw java.io.IOException("HTTP $code");return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()})}catch(e:Exception){error=e;if(e.message=="HTTP 429")throw RateLimitException()}finally{c.disconnect()}
         };throw error?:java.io.IOException("Нет данных")
     }
     private fun JSONObject.num(k:String)=optDouble(k).takeIf{it.isFinite()}
@@ -79,6 +79,25 @@ object Market {
         fun day(sec:Long)=java.time.Instant.ofEpochSecond(sec).atZone(zone).toLocalDate()
         val prev=if(closes!=null&&times!=null&&t>0)(minOf(closes.length(),times.length())-1 downTo 0).firstNotNullOfOrNull{i->if(day(times.optLong(i))<day(t))closes.optDouble(i).takeIf(Double::isFinite) else null} else null
         return Quote(s,m.optString("longName",m.optString("shortName",s)),p,m.num("regularMarketPreviousClose")?:prev,m.optString("currency"),t*1000,System.currentTimeMillis(),history)
+    }
+    private data class HistoryCacheEntry(val stored:Long,val value:PriceHistory)
+    private val historyCache=object:LinkedHashMap<Pair<String,HistoryPeriod>,HistoryCacheEntry>(48,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Pair<String,HistoryPeriod>,HistoryCacheEntry>?)=size>48
+    }
+    fun history(symbol:String,period:HistoryPeriod):PriceHistory {
+        val ticker=Core.symbol(symbol)?:error("Тикер")
+        val key=ticker to period
+        val now=android.os.SystemClock.elapsedRealtime()
+        synchronized(historyCache){historyCache[key]?.takeIf{now-it.stored<period.ttlMs}?.let{return it.value}}
+        val obj=get("/v8/finance/chart/${enc(ticker)}?range=${period.range}&interval=${period.interval}").getJSONObject("chart").getJSONArray("result").getJSONObject(0)
+        val meta=obj.getJSONObject("meta")
+        val times=obj.optJSONArray("timestamp")?:error("История недоступна")
+        val closes=obj.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)?.optJSONArray("close")?:error("История недоступна")
+        val points=HistoryPolicy.points((0 until times.length()).map{times.optLong(it)},(0 until closes.length()).map{closes.optDouble(it).takeIf(Double::isFinite)})
+        if(points.isEmpty())error("История недоступна")
+        val value=PriceHistory(period,meta.optString("currency"),meta.optString("exchangeTimezoneName","UTC"),points)
+        synchronized(historyCache){historyCache[key]=HistoryCacheEntry(android.os.SystemClock.elapsedRealtime(),value)}
+        return value
     }
     fun search(query:String):List<SearchHit>{
         val a=get("/v1/finance/search?q=${enc(query.take(80))}&quotesCount=12&newsCount=0&enableFuzzyQuery=true").getJSONArray("quotes")
