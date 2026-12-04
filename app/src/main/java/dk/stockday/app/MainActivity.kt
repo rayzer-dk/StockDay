@@ -115,6 +115,12 @@ class MainActivity:AppCompatActivity(){
         val tint=if(dark)bg else Color.WHITE
         fillButton(v,accent,10);v.setTextColor(tint);textIcon(v,R.drawable.lucide_check,tint,14)
     }
+    private fun secondaryAction(v:MaterialButton,icon:Int){
+        fillButton(v,if(dark)color("#2B4053") else color("#F0F6F7"),10)
+        v.strokeWidth=dp(1).coerceAtLeast(1)
+        v.strokeColor=ColorStateList.valueOf(if(dark)color("#8BADBC") else color("#537B84"))
+        v.setTextColor(accent);textIcon(v,icon,accent,14)
+    }
     private fun warningAction(v:MaterialButton,icon:Int){
         fillButton(v,if(dark)color("#422E3B") else color("#F8E8EB"),10)
         v.setTextColor(red);textIcon(v,icon,red,14)
@@ -499,7 +505,7 @@ class MainActivity:AppCompatActivity(){
         wide(c,input,4)
         val actions=horizontal()
         val backButton=button("Назад"){d.dismiss();back()}
-        textIcon(backButton,R.drawable.lucide_close,accent,14);sheetAction(actions,backButton)
+        secondaryAction(backButton,R.drawable.lucide_close);sheetAction(actions,backButton)
         if(current!=null){
             val remove=button("Снять"){targetBook.set(symbol,null,null);d.dismiss();back()}
             remove.contentDescription="Снять цель";warningAction(remove,R.drawable.lucide_minus);sheetAction(actions,remove)
@@ -704,7 +710,7 @@ class MainActivity:AppCompatActivity(){
     }
     private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint();minHeight=dp(44)};wide(c,show,4);wide(c,label("В режиме «Отмеченные» видны только выбранные акции.",11,muted),12)
         val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);if(item.widget!=updated.widget||existing==null&&updated.widget||existing!=null&&existing.list!=kind){StockWidget.applySelection(this,updated.list);if(existing!=null&&existing.list!=kind)StockWidget.applySelection(this,existing.list)};StockWidget.updateAll(this);if(existing==null&&store.quotes().none{it.symbol==updated.symbol})Refresh.now(this);mode=kind;d.dismiss();render() }
-        val close=button("Закрыть"){d.dismiss()};sheetAction(actions,close)
+        val close=button("Закрыть"){d.dismiss()};secondaryAction(close,R.drawable.lucide_close);sheetAction(actions,close)
         if(existing!=null){
             val remove=button("Удалить"){d.dismiss();val(confirm,box)=modal("Удалить ${item.symbol}?");wide(box,button("Удалить"){store.remove(item);StockWidget.updateAll(this);confirm.dismiss();render()});wide(box,button("Отмена"){confirm.dismiss()})}
             warningAction(remove,R.drawable.lucide_trash);sheetAction(actions,remove)

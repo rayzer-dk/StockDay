@@ -104,6 +104,7 @@ if goal is None:
     goal=by_text("Задать ценовую цель")
 assert goal is not None, "Price-target action missing"
 tap_node(goal)
+(out/"target-new.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_node(next(n for n in dump().iter("node") if n.attrib.get("class")=="android.widget.EditText"))
 adb("shell","input","text","11")
 adb("shell","input","keyevent","4")
