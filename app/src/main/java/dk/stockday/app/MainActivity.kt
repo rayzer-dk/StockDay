@@ -597,13 +597,14 @@ class MainActivity:AppCompatActivity(){
         val backButton=button("Назад"){d.dismiss();back()}
         secondaryAction(backButton,R.drawable.lucide_close);sheetAction(actions,backButton)
         if(current!=null){
-            val remove=button("Снять"){targetBook.set(symbol,null,null);d.dismiss();back()}
+            val remove=button("Снять"){if(targetBook.set(symbol,null,null))StockWidget.refreshRows(this);d.dismiss();back()}
             remove.contentDescription="Снять цель";warningAction(remove,R.drawable.lucide_minus);sheetAction(actions,remove)
         }
         val save=button("Сохранить"){
             val level=Core.number(input.text?.toString())?.takeIf{it>0}
             if(level==null){input.error="Введите цену больше нуля";return@button}
             if(!targetBook.set(symbol,level,q)){input.error="Лимит: 300 целей";return@button}
+            StockWidget.refreshRows(this)
             d.dismiss();back()
             if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),302)

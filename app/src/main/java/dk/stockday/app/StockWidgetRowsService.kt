@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 
@@ -24,8 +25,9 @@ object WidgetRows {
 class StockWidgetRowsService:RemoteViewsService(){
     override fun onGetViewFactory(intent:Intent):RemoteViewsFactory =
         RowsFactory(applicationContext,intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID))
-    private class RowsFactory(private val context:Context,private val id:Int):RemoteViewsFactory{
+    internal class RowsFactory(private val context:Context,private val id:Int):RemoteViewsFactory{
         private var rows:List<Pair<String,Quote?>> = emptyList()
+        private var targets=emptyMap<String,TargetMarker>()
         private var dark=true
         private var interval=15L
         private var now=0L
@@ -36,8 +38,9 @@ class StockWidgetRowsService:RemoteViewsService(){
             interval=s.prefs.getLong("interval",15)
             now=System.currentTimeMillis()
             rows=WidgetRows.read(s,id)
+            targets=TargetBook(context).markers()
         }
-        override fun onDestroy(){rows=emptyList()}
+        override fun onDestroy(){rows=emptyList();targets=emptyMap()}
         override fun getCount()=rows.size
         override fun getViewTypeCount()=1
         override fun hasStableIds()=false
@@ -46,6 +49,7 @@ class StockWidgetRowsService:RemoteViewsService(){
         override fun getViewAt(position:Int):RemoteViews?{
             val row=rows.getOrNull(position)?:return null
             val q=row.second
+            val target=targets[row.first]
             val fg=if(dark)Color.WHITE else Color.rgb(16,35,48)
             val muted=if(dark)0xFFBAC9D5.toInt() else 0xFF486277.toInt()
             val green=if(dark)0xFF56D6A0.toInt() else 0xFF087A50.toInt()
@@ -55,6 +59,10 @@ class StockWidgetRowsService:RemoteViewsService(){
             val direction=when{percent==null->"";percent>0->"↑ ";percent<0->"↓ ";else->""}
             return RemoteViews(context.packageName,R.layout.stock_widget_row).apply{
                 setTextViewText(R.id.widget_symbol,row.first+(if(stale)" ·" else ""))
+                setViewVisibility(R.id.widget_target,if(target==null)View.GONE else View.VISIBLE)
+                setTextViewText(R.id.widget_target,target?.glyph.orEmpty())
+                setTextColor(R.id.widget_target,if(dark)0xFF6EE7F2.toInt() else 0xFF0E6674.toInt())
+                setContentDescription(R.id.widget_target,target?.let{"Цель: ${it.directionLabel}"}.orEmpty())
                 setTextViewText(R.id.widget_price,Format.money(q?.price)+" "+q?.currency.orEmpty())
                 setTextViewText(R.id.widget_change,direction+Format.change(percent))
                 setTextColor(R.id.widget_symbol,if(stale)muted else fg)

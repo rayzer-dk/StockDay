@@ -35,6 +35,11 @@ class StockWidget:AppWidgetProvider(){
             }
             edit.apply()
         }
+        fun refreshRows(c:Context){
+            val m=AppWidgetManager.getInstance(c)
+            val widgets=ids(c)
+            if(widgets.isNotEmpty())m.notifyAppWidgetViewDataChanged(widgets,R.id.widget_list)
+        }
         fun updateAll(c:Context){val m=AppWidgetManager.getInstance(c);m.getAppWidgetIds(ComponentName(c,StockWidget::class.java)).forEach{render(c,it)}}
         fun render(c:Context,id:Int){
             val m=AppWidgetManager.getInstance(c);val s=Store(c);val p=s.prefs;val mode=p.getString("mode_$id","portfolio")?:"portfolio";val dark=p.getBoolean("dark_$id",true);val alpha=p.getInt("alpha_$id",75).coerceIn(0,100)
