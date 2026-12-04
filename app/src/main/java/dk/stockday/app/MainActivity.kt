@@ -144,7 +144,12 @@ class MainActivity:AppCompatActivity(){
         val frame=vertical().apply{background=backdrop()}
         val chrome=vertical().apply{setPadding(dp(10),dp(2),dp(10),dp(4));background=glass(18,238)}
         frame.addView(chrome)
-        val header=horizontal();weight(header,label("StockDay",21,fg,true))
+        val header=horizontal()
+        val brand=label("StockDay",if(resources.configuration.screenWidthDp<350)15 else 21,fg,true).apply{
+            setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.END;gravity=Gravity.CENTER_VERTICAL
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,11,if(resources.configuration.screenWidthDp<350)15 else 21,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        header.addView(brand,LinearLayout.LayoutParams(0,dp(44),1f))
         addIcon(header,R.drawable.lucide_refresh,"Обновить котировки"){requestRefresh()}
         addIcon(header,if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon,"Переключить тему"){switchTheme()}
         addIcon(header,R.drawable.lucide_monitor,"Виджеты"){widgetSettings()}

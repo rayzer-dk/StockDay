@@ -38,6 +38,12 @@ tree = dump()
 assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
 assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.iter("node")), "Compact trend icon not rendered"
 nodes=list(tree.iter("node"))
+brand=next(n for n in nodes if n.attrib.get("text")=="StockDay")
+refresh=next(n for n in nodes if n.attrib.get("content-desc")=="Обновить котировки")
+def height(n):
+    bounds=list(map(int,re.findall(r"\d+",n.attrib["bounds"])))
+    return bounds[3]-bounds[1]
+assert height(brand)<=height(refresh), "Brand wraps on a narrow device"
 assert any("цена покупки: 10.00 USD" in n.attrib.get("content-desc","") for n in nodes), "Purchase price missing"
 assert not any("Пок." in n.attrib.get("text","") or "P/L" in n.attrib.get("text","") for n in nodes), "Old abbreviations still visible"
 def right_edge(node):
