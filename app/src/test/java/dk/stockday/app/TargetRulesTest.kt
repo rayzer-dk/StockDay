@@ -31,4 +31,12 @@ class TargetRulesTest {
   assertFalse(first.alert);assertEquals(-1,first.state.direction)
   assertTrue(TargetRules.observe(first.state,q(75.0,now+2),now+1000).alert)
  }
+ @Test fun markerShowsSavedDirectionIndependentlyOfLastQuoteAndCrossing() {
+  val target=TargetRules.create("TEST",120.0,q(109.0,now-1),now)
+  val initial=TargetMarker.from(target)
+  assertEquals("↑",initial.glyph)
+  assertEquals(initial,TargetMarker.from(TargetRules.observe(target,q(125.0,now+1),now+1).state))
+  assertEquals("↓",TargetMarker.from(TargetRules.create("TEST",85.0,q(109.0,now-1),now)).glyph)
+  assertEquals("•",TargetMarker.from(TargetRules.create("TEST",85.0,null,now)).glyph)
+ }
 }

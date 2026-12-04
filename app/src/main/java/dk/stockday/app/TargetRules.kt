@@ -6,6 +6,12 @@ data class PriceTarget(
 ) {
     val direction:Int get()=baseline?.let{level.compareTo(it)}?:0
 }
+/** Row presentation only: quote timestamps and alert crossings never change this marker. */
+internal data class TargetMarker(val direction:Int,val level:Double,val currency:String) {
+    val glyph:String get()=when(direction){1->"↑";-1->"↓";else->"•"}
+    val directionLabel:String get()=when(direction){1->"выше";-1->"ниже";else->"направление ещё не определено"}
+    companion object { fun from(t:PriceTarget)=TargetMarker(t.direction,t.level,t.currency) }
+}
 data class TargetDecision(val state:PriceTarget,val alert:Boolean)
 
 object TargetRules {

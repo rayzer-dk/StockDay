@@ -10,8 +10,18 @@ def record(name, *args):
     (out / name).write_bytes(data)
     return data.decode(errors="replace")
 def dump():
-    adb("shell", "uiautomator", "dump", "/sdcard/stockday-ui.xml")
-    return ET.fromstring(adb("exec-out", "cat", "/sdcard/stockday-ui.xml"))
+    path = "/sdcard/stockday-ui.xml"
+    for attempt in range(3):
+        adb("shell", "rm", "-f", path)
+        adb("shell", "uiautomator", "dump", path)
+        try:
+            root = ET.fromstring(adb("exec-out", "cat", path, stderr=subprocess.DEVNULL))
+            if root.find("node") is not None:
+                return root
+        except (ET.ParseError, subprocess.CalledProcessError):
+            pass
+        time.sleep(0.35*(attempt+1))
+    raise AssertionError("Android did not return a fresh accessibility tree")
 def tap_desc(desc):
     root = dump()
     node = next(n for n in root.iter("node") if n.attrib.get("content-desc") == desc)
@@ -30,6 +40,16 @@ for k in ["auto","leaders","alerts"]:
 ET.SubElement(prefs,"long",name="updated",value=str(now))
 adb("shell","run-as",pkg,"mkdir","-p","shared_prefs")
 subprocess.run(["adb","shell",f"run-as {pkg} sh -c 'cat > shared_prefs/stockday.xml'"],input=ET.tostring(prefs,encoding="utf-8",xml_declaration=True),check=True)
+# Seed a rising portfolio target and an unarmed watchlist target; lower is created below in the UI.
+goal_fixture = ET.Element("map")
+goal_data = {
+    "TEST02":{"level":15,"baseline":12,"currency":"USD","setAt":now-1000},
+    "TEST40":{"level":15,"baseline":None,"currency":"USD","setAt":now-1000},
+}
+ET.SubElement(goal_fixture,"string",name="targets").text = json.dumps(goal_data)
+subprocess.run(["adb","shell",f"run-as {pkg} sh -c 'cat > shared_prefs/stockday_price_targets.xml'"],
+    input=ET.tostring(goal_fixture,encoding="utf-8",xml_declaration=True),check=True)
+
 adb("logcat","-c")
 result = record("startup.txt","shell","am","start","-W","-n",pkg+"/.MainActivity")
 assert "Status: ok" in result, result
@@ -38,6 +58,8 @@ tree = dump()
 assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
 assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.iter("node")), "Compact trend icon not rendered"
 nodes=list(tree.iter("node"))
+assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("text")=="↑" for n in nodes), "Rising marker missing"
+assert not any(n.attrib.get("content-desc","").startswith("Цель TEST01:") for n in nodes), "Untracked row has a marker"
 brand=next(n for n in nodes if n.attrib.get("text")=="StockDay")
 refresh=next(n for n in nodes if n.attrib.get("content-desc")=="Обновить котировки")
 def height(n):
@@ -133,6 +155,11 @@ tap_desc("Уведомления")
 assert any("TEST01" in n.attrib.get("text","") and "↓" in n.attrib.get("text","") for n in dump().iter("node")), "Saved lower target not listed"
 (out/"price-targets.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Закрыть")
+portfolio = list(dump().iter("node"))
+assert any(n.attrib.get("content-desc")=="Цель TEST01: ниже, 11.00 USD" and n.attrib.get("text")=="↓" for n in portfolio), "New lower marker did not refresh"
+assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("text")=="↑" for n in portfolio), "Rising marker disappeared"
+assert not any(n.attrib.get("content-desc","").startswith("Цель TEST03:") for n in portfolio), "Plain row got the marker of another row"
+(out/"target-markers.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Добавить акцию")
 search=dump()
 field=next(n for n in search.iter("node") if n.attrib.get("class")=="android.widget.EditText")
@@ -158,6 +185,9 @@ for route,symbol,mode in [("price-move","TEST40","watch"),("price-target","TEST0
     assert "Status: ok" in result or "Activity not started" in result, result
     tree=dump()
     assert any(n.attrib.get("content-desc")=="Из уведомления: "+symbol for n in tree.iter("node")), "Notification did not reveal "+symbol
+    if route=="price-move":
+        assert any(n.attrib.get("content-desc")=="Цель TEST40: направление ещё не определено, 15.00 USD"
+            and n.attrib.get("text")=="•" for n in tree.iter("node")), "Unarmed watchlist marker missing"
     (out/f"{route}-highlight.png").write_bytes(adb("exec-out","screencap","-p"))
 record("memory.txt","shell","dumpsys","meminfo",pkg)
 record("graphics.txt","shell","dumpsys","gfxinfo",pkg)

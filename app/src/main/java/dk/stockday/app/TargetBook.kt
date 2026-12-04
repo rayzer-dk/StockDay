@@ -28,6 +28,12 @@ class TargetBook(c:Context) {
     fun all():List<PriceTarget> = synchronized(lock){
         val o=targets();o.keys().asSequence().mapNotNull{key->o.optJSONObject(key)?.let{parse(key,it)}}.sortedByDescending{it.setAt}.toList()
     }
+    internal fun markers():Map<String,TargetMarker> = synchronized(lock){
+        val o=targets()
+        o.keys().asSequence().mapNotNull{key->o.optJSONObject(key)?.let{parse(key,it)}?.let{key to TargetMarker.from(it)}}.toMap()
+    }
+    internal fun register(listener:android.content.SharedPreferences.OnSharedPreferenceChangeListener)=prefs.registerOnSharedPreferenceChangeListener(listener)
+    internal fun unregister(listener:android.content.SharedPreferences.OnSharedPreferenceChangeListener)=prefs.unregisterOnSharedPreferenceChangeListener(listener)
     fun find(symbol:String):PriceTarget?=synchronized(lock){targets().optJSONObject(symbol)?.let{parse(symbol,it)}}
     fun set(symbol:String,level:Double?,reference:Quote?,now:Long=System.currentTimeMillis()):Boolean=synchronized(lock){
         val obj=targets()

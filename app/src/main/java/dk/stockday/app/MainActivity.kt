@@ -43,7 +43,8 @@ class MainActivity:AppCompatActivity(){
     }
     private lateinit var root:LinearLayout
     private var currentScroll:RecyclerView?=null
-    private data class StockRow(val asset:Asset?,val quote:Quote?,val symbol:String,val name:String)
+    private data class StockRow(val asset:Asset?,val quote:Quote?,val symbol:String,val name:String,val marker:TargetMarker?)
+    private var targetMarkers=emptyMap<String,TargetMarker>()
     private var rows=mutableListOf<StockRow>()
     private var animationBaseline=emptyMap<String,Double>()
     private var swipe:SwipeRefreshLayout?=null
@@ -75,9 +76,15 @@ class MainActivity:AppCompatActivity(){
             }
         }
     }
+    private val targetListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+        if(foreground&&(key==null||key=="targets")) {
+            val next=targetBook.markers()
+            if(next!=targetMarkers){targetMarkers=next;render(true)}
+        }
+    }
     override fun onCreate(b:Bundle?){super.onCreate(b);store=Store(this);mode=b?.getString("mode")?:"portfolio";if(b==null)readIntent(intent);Refresh.schedule(this);if(store.prefs.getLong("updated",0L)==0L)Refresh.now(this)}
-    override fun onStart(){super.onStart();foreground=true;store.prefs.registerOnSharedPreferenceChangeListener(listener);render()}
-    override fun onStop(){foreground=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);ui.removeCallbacks(rerender);currentScroll?.animate()?.cancel();super.onStop()}
+    override fun onStart(){super.onStart();foreground=true;store.prefs.registerOnSharedPreferenceChangeListener(listener);targetBook.register(targetListener);targetMarkers=targetBook.markers();render()}
+    override fun onStop(){foreground=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);targetBook.unregister(targetListener);ui.removeCallbacks(rerender);currentScroll?.animate()?.cancel();super.onStop()}
     override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);readIntent(i);if(foreground)render()}
     private fun readIntent(i:Intent){
         mode=i.getStringExtra("mode")?.takeIf{it in listOf("portfolio","watch","all","gainers","losers")}?:mode
@@ -210,7 +217,7 @@ class MainActivity:AppCompatActivity(){
             wide(root,button("Движение моих акций"){signals()},2)
             wide(root,label("Топ-10 · рынок США (выборка Yahoo)",12,muted,true),4);val q=store.quotes(mode)
             if(q.isEmpty())wide(block(root),label("Нет данных. Обновите котировки.",15,muted))
-            q.forEach{item->rows.add(StockRow(null,item,item.symbol,item.name))}
+            q.forEach{item->rows.add(StockRow(null,item,item.symbol,item.name,targetMarkers[item.symbol]))}
         }else{
             val list=assets.filter{mode=="all"||it.list==mode};val display=(if(mode=="all")list.distinctBy{it.symbol} else list).filter{filter.isBlank()||it.symbol.contains(filter,true)||it.name.contains(filter,true)}
             if(mode=="portfolio"){
@@ -222,7 +229,7 @@ class MainActivity:AppCompatActivity(){
             val actions=horizontal().apply{background=glass(20,180);setPadding(dp(9),0,dp(2),0)};weight(actions,label("${display.size}/${list.size}",12,muted,true));addIcon(actions,R.drawable.lucide_plus,"Добавить акцию"){search()};addIcon(actions,R.drawable.lucide_download,"Импорт"){importFile()};addIcon(actions,R.drawable.lucide_upload,"Экспорт"){exportFile()};addIcon(actions,if(filter.isBlank())R.drawable.lucide_search else R.drawable.lucide_check,"Фильтр списка"){listFilter()};addIcon(actions,R.drawable.lucide_sort,"Сортировка"){sortDialog()};wide(root,actions,4)
             if(display.isEmpty()&&list.isNotEmpty()){val empty=block(root);empty.addView(label("Ничего не найдено",16,fg,true));wide(empty,button("Сбросить фильтр"){filter="";render()})}
             if(list.isEmpty()){val empty=block(root);empty.addView(label("Список пока пуст",17,fg,true));empty.addView(label("Найдите компанию по названию или тикеру либо импортируйте файл.",14,muted));wide(empty,button("Найти акцию"){search()})}
-            val order=when(sort){"name"->compareBy<Asset>{it.name.lowercase()};"up"->compareByDescending<Asset>{quotes[it.symbol]?.percent?:Double.NEGATIVE_INFINITY};"down"->compareBy<Asset>{quotes[it.symbol]?.percent?:Double.POSITIVE_INFINITY};"price"->compareByDescending<Asset>{quotes[it.symbol]?.price?:Double.NEGATIVE_INFINITY};else->compareBy<Asset>{it.symbol}};display.sortedWith(compareBy<Asset>{if(it.symbol==selected)0 else 1}.then(order).thenBy{it.symbol}).forEach{a->rows.add(StockRow(a,quotes[a.symbol],a.symbol,a.name))}
+            val order=when(sort){"name"->compareBy<Asset>{it.name.lowercase()};"up"->compareByDescending<Asset>{quotes[it.symbol]?.percent?:Double.NEGATIVE_INFINITY};"down"->compareBy<Asset>{quotes[it.symbol]?.percent?:Double.POSITIVE_INFINITY};"price"->compareByDescending<Asset>{quotes[it.symbol]?.price?:Double.NEGATIVE_INFINITY};else->compareBy<Asset>{it.symbol}};display.sortedWith(compareBy<Asset>{if(it.symbol==selected)0 else 1}.then(order).thenBy{it.symbol}).forEach{a->rows.add(StockRow(a,quotes[a.symbol],a.symbol,a.name,targetMarkers[a.symbol]))}
         }
         val match=pendingAlert
         pendingAlert=null
@@ -271,7 +278,7 @@ class MainActivity:AppCompatActivity(){
                         val x=a.quote;val y=b.quote
                         val same=if(x==null||y==null)x==y else x.price==y.price&&x.previous==y.previous&&x.currency==y.currency&&x.name==y.name&&
                             (compactRows||x.fetched==y.fetched&&x.history==y.history)&&Core.stale(x.fetched,oldNow,oldInterval)==Core.stale(y.fetched,now,interval)
-                        return a.asset==b.asset&&a.name==b.name&&same
+                        return a.asset==b.asset&&a.name==b.name&&a.marker==b.marker&&same
                     }
                 })
                 ui.post{
@@ -318,6 +325,17 @@ class MainActivity:AppCompatActivity(){
         private val left=vertical()
         private fun single(size:Int,tint:Int,bold:Boolean=false)=label("",size,tint,bold).apply{includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         private val ticker=single(15,fg,true)
+        private val titleLine=horizontal()
+        private val targetMark=single(12,accent,true).apply{
+            gravity=Gravity.CENTER
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            visibility=View.GONE
+            background=GradientDrawable().apply{
+                shape=GradientDrawable.OVAL
+                setColor(Color.argb(if(dark)38 else 26,Color.red(accent),Color.green(accent),Color.blue(accent)))
+                setStroke(dp(1).coerceAtLeast(1),Color.argb(if(dark)175 else 150,Color.red(accent),Color.green(accent),Color.blue(accent)))
+            }
+        }
         private val company=single(11,muted).apply{maxLines=if(compact)1 else 2}
         private val purchaseRow=horizontal()
         private val quantity=single(11,muted)
@@ -340,7 +358,9 @@ class MainActivity:AppCompatActivity(){
         private var lastAction=0
         private var lastGraph:Pair<List<Double>,Int>?=null
         init{
-            left.addView(ticker);left.addView(company)
+            titleLine.addView(ticker,LinearLayout.LayoutParams(-2,-2,1f))
+            titleLine.addView(targetMark,LinearLayout.LayoutParams(dp(17),dp(17)).apply{marginStart=dp(4)})
+            left.addView(titleLine,LinearLayout.LayoutParams(-2,-2));left.addView(company)
             purchaseRow.addView(quantity)
             purchaseRow.addView(purchaseIcon,LinearLayout.LayoutParams(dp(14),dp(13)).apply{marginStart=dp(4);marginEnd=dp(2)})
             purchaseRow.addView(purchase,LinearLayout.LayoutParams(0,-2,1f));left.addView(purchaseRow,LinearLayout.LayoutParams(-1,-2))
@@ -384,6 +404,13 @@ class MainActivity:AppCompatActivity(){
         fun bind(item:StockRow){
             val a=item.asset;val q=item.quote;val symbol=item.symbol
             showAlert(symbol)
+            val marker=item.marker
+            visible(targetMark,marker!=null)
+            if(marker!=null){
+                text(targetMark,marker.glyph)
+                val value=(Format.money(marker.level)+" "+marker.currency).trim()
+                desc(targetMark,"Цель $symbol: ${marker.directionLabel}, $value")
+            }else targetMark.contentDescription=null
             val percent=q?.percent;val color=changeColor(percent)
             val direction=when{percent==null->2;percent>0->1;percent<0->-1;else->0}
             if(direction!=lastDirection){
