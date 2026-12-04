@@ -32,10 +32,36 @@ object PriceAlerts {
             if(direction==0||now-state.getLong(key,0L)<86_400_000L)null else q to key
         }
         if(hits.isEmpty())return
-        val lines=hits.map{(q,_)->q.symbol+" "+Format.change(q.percent)+" · "+Format.money(q.price)+" "+q.currency}
-        val intent=PendingIntent.getActivity(c,901,Intent(c,MainActivity::class.java).putExtra("mode",if(source=="portfolio")"portfolio" else if(source=="watch")"watch" else if(s.assets().any{a->a.list=="portfolio"&&hits.any{it.first.symbol==a.symbol}})"portfolio" else "watch").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val style=NotificationCompat.InboxStyle();lines.take(10).forEach{style.addLine(it)};if(lines.size>10)style.setSummaryText("Всего: "+lines.size)
-        val n=NotificationCompat.Builder(c,"price_moves").setSmallIcon(R.drawable.lucide_chart).setContentTitle("StockDay · движение акций").setContentText(lines.first()).setStyle(style).setContentIntent(intent).setAutoCancel(true).setOnlyAlertOnce(true).build()
-        nm.notify(901,n);val e=state.edit();hits.forEach{e.putLong(it.second,now)};e.apply()
+        val assets=s.assets()
+        val editor=state.edit()
+        val grouped=hits.size>1
+        val group="stockday-price-moves"
+        val entries=hits.take(10)
+        fun intent(q:Quote):PendingIntent {
+            val mode=if(source=="portfolio"||source=="watch")source else if(assets.any{it.symbol==q.symbol&&it.list=="portfolio"})"portfolio" else "watch"
+            val uri=android.net.Uri.Builder().scheme("stockday").authority("price-move").appendPath(q.symbol).build()
+            return PendingIntent.getActivity(c,q.symbol.hashCode(),Intent(c,MainActivity::class.java).setData(uri)
+                .putExtra("mode",mode).putExtra("symbol",q.symbol).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        fun line(q:Quote)=q.symbol+" "+Format.change(q.percent)+" · "+Format.money(q.price)+" "+q.currency
+        for((q,_) in entries){
+            val n=NotificationCompat.Builder(c,"price_moves").setSmallIcon(R.drawable.lucide_chart)
+                .setContentTitle(q.symbol+" · движение цены").setContentText(line(q))
+                .setContentIntent(intent(q)).setAutoCancel(true).setOnlyAlertOnce(true)
+            if(grouped)n.setGroup(group).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+            nm.notify("move:"+q.symbol,901,n.build())
+        }
+        if(grouped){
+            val style=NotificationCompat.InboxStyle()
+            entries.forEach{style.addLine(line(it.first))}
+            if(hits.size>entries.size)style.setSummaryText("Всего: "+hits.size)
+            val first=entries.first().first
+            val summary=NotificationCompat.Builder(c,"price_moves").setSmallIcon(R.drawable.lucide_chart)
+                .setContentTitle("StockDay · движение акций").setContentText(line(first)).setStyle(style)
+                .setContentIntent(intent(first)).setGroup(group).setGroupSummary(true).setOnlyAlertOnce(true).setAutoCancel(true)
+            nm.notify("move:summary",901,summary.build())
+        }
+        hits.forEach{editor.putLong(it.second,now)};editor.apply()
     }
 }

@@ -151,6 +151,14 @@ tap_desc("Настройки")
 (out/"settings.png").write_bytes(adb("exec-out","screencap","-p"))
 adb("shell","input","keyevent","4")
 time.sleep(1)
+# Exercise both notification intent routes on a long list, including warm delivery.
+for route,symbol,mode in [("price-move","TEST40","watch"),("price-target","TEST05","watch")]:
+    result=adb("shell","am","start","-W","-f","0x04000000","-a","android.intent.action.VIEW",
+        "-d",f"stockday://{route}/{symbol}","-n",pkg+"/.MainActivity","--es","mode",mode,"--es","symbol",symbol).decode()
+    assert "Status: ok" in result or "Activity not started" in result, result
+    tree=dump()
+    assert any(n.attrib.get("content-desc")=="Из уведомления: "+symbol for n in tree.iter("node")), "Notification did not reveal "+symbol
+    (out/f"{route}-highlight.png").write_bytes(adb("exec-out","screencap","-p"))
 record("memory.txt","shell","dumpsys","meminfo",pkg)
 record("graphics.txt","shell","dumpsys","gfxinfo",pkg)
 adb("shell","input","keyevent","3")

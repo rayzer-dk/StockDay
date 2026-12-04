@@ -33,7 +33,14 @@ import android.content.res.Configuration
 class MainActivity:AppCompatActivity(){
     private lateinit var store:Store
     private val targetBook by lazy{TargetBook(this)}
-    private var deepLink:String?=null
+    private var pendingAlert:String?=null
+    private var highlightedAlert:String?=null
+    private var highlightStart=0L
+    private val expireHighlight=Runnable{
+        val old=highlightedAlert
+        highlightedAlert=null
+        liveAdapter?.rebindHighlight(old)
+    }
     private lateinit var root:LinearLayout
     private var currentScroll:RecyclerView?=null
     private data class StockRow(val asset:Asset?,val quote:Quote?,val symbol:String,val name:String)
@@ -68,11 +75,22 @@ class MainActivity:AppCompatActivity(){
             }
         }
     }
-    override fun onCreate(b:Bundle?){super.onCreate(b);store=Store(this);mode=b?.getString("mode")?:"portfolio";readIntent(intent);Refresh.schedule(this);if(store.prefs.getLong("updated",0L)==0L)Refresh.now(this)}
+    override fun onCreate(b:Bundle?){super.onCreate(b);store=Store(this);mode=b?.getString("mode")?:"portfolio";if(b==null)readIntent(intent);Refresh.schedule(this);if(store.prefs.getLong("updated",0L)==0L)Refresh.now(this)}
     override fun onStart(){super.onStart();foreground=true;store.prefs.registerOnSharedPreferenceChangeListener(listener);render()}
     override fun onStop(){foreground=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);ui.removeCallbacks(rerender);currentScroll?.animate()?.cancel();super.onStop()}
-    override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);readIntent(i);render()}
-    private fun readIntent(i:Intent){mode=i.getStringExtra("mode")?.takeIf{it in listOf("portfolio","watch","all","gainers","losers")}?:mode;selected=i.getStringExtra("symbol");deepLink=selected?.takeIf{i.data?.scheme=="stockday"&&i.data?.authority=="price-target"}}
+    override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);readIntent(i);if(foreground)render()}
+    private fun readIntent(i:Intent){
+        mode=i.getStringExtra("mode")?.takeIf{it in listOf("portfolio","watch","all","gainers","losers")}?:mode
+        val symbol=i.getStringExtra("symbol")?.let(Core::symbol)
+        val alert=i.data?.let{it.scheme=="stockday"&&it.authority in setOf("price-target","price-move")&&it.lastPathSegment==symbol}==true
+        selected=if(alert)null else symbol
+        if(!alert||symbol==null)return
+        dialog?.dismiss();filter=""
+        val positions=store.assets().filter{it.symbol==symbol}
+        if(mode!="all"&&positions.none{it.list==mode}&&positions.isNotEmpty())
+            mode=positions.firstOrNull{it.list=="portfolio"}?.list?:positions.first().list
+        pendingAlert=symbol
+    }
     override fun onSaveInstanceState(b:Bundle){b.putString("mode",mode);super.onSaveInstanceState(b)}
     override fun onDestroy(){store.prefs.unregisterOnSharedPreferenceChangeListener(listener);ui.removeCallbacksAndMessages(null);net.shutdownNow();diffExecutor.shutdownNow();super.onDestroy()}
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -128,7 +146,7 @@ class MainActivity:AppCompatActivity(){
     private fun fillButton(v:MaterialButton,c:Int,r:Int=14){v.backgroundTintList=ColorStateList.valueOf(c);v.cornerRadius=dp(r)}
     private fun requestRefresh(){swipe?.isRefreshing=true;Refresh.now(this);ui.postDelayed({if(store.prefs.getString("status","")!="Обновление…")swipe?.isRefreshing=false},2500)}
     private fun switchTheme(){store.prefs.edit().putBoolean("theme",!dark).apply();animatePage=true;render()}
-    private fun navigate(key:String){mode=key;selected=null;filter="";animatePage=true;render()}
+    private fun navigate(key:String){mode=key;selected=null;filter="";highlightedAlert=null;pendingAlert=null;ui.removeCallbacks(expireHighlight);animatePage=true;render()}
     private fun moveChevron(v:TextView,id:Int,c:Int){if(v is MaterialButton){textIcon(v,id,c,15);v.iconGravity=MaterialButton.ICON_GRAVITY_TEXT_END}else{v.setCompoundDrawables(null,null,glyph(id,c,15),null);v.compoundDrawablePadding=dp(3)}}
     private fun wide(parent:LinearLayout,v:View,margin:Int=6){val child=if(v is TextInputEditText){TextInputLayout(themed(),null,com.google.android.material.R.attr.textInputOutlinedStyle).apply{hint=v.hint;v.hint=null;boxBackgroundMode=TextInputLayout.BOX_BACKGROUND_OUTLINE;setBoxCornerRadii(dp(12).toFloat(),dp(12).toFloat(),dp(12).toFloat(),dp(12).toFloat());boxStrokeColor=accent;defaultHintTextColor=ColorStateList.valueOf(muted);addView(v,LinearLayout.LayoutParams(-1,-2))}}else v;parent.addView(child,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(margin)})}
     private fun block(parent:LinearLayout):LinearLayout=vertical().apply{background=glass();setPadding(dp(10),dp(if(compact)6 else 10),dp(8),dp(if(compact)6 else 10));wide(parent,this,4)}
@@ -145,7 +163,7 @@ class MainActivity:AppCompatActivity(){
     private fun changeColor(n:Double?)=when{n==null->muted;n>0->green;n<0->red;else->muted}
     private fun updateStatus(){val status=store.prefs.getString("status","Нет котировок").orEmpty();val updated=store.prefs.getLong("updated",0);statusText?.text=(if(updated>0)"Данные: ${Format.date(updated)} · " else "")+status;statusProgress?.visibility=if(status=="Обновление…")View.VISIBLE else View.INVISIBLE;val busy=status=="Обновление…";if(swipe?.isRefreshing!=busy)swipe?.isRefreshing=busy}
     private fun render(live:Boolean=false){
-        val reuse=live&&renderedMode==mode&&currentScroll!=null&&liveAdapter!=null;val previousState=if(!reuse&&renderedMode==mode)currentScroll?.layoutManager?.onSaveInstanceState() else null;renderedMode=mode;palette();animatedPrices=0;animationBaseline=lastPrices;rows=mutableListOf()
+        val reuse=live&&pendingAlert==null&&renderedMode==mode&&currentScroll!=null&&liveAdapter!=null;val previousState=if(!reuse&&renderedMode==mode)currentScroll?.layoutManager?.onSaveInstanceState() else null;renderedMode=mode;palette();animatedPrices=0;animationBaseline=lastPrices;rows=mutableListOf()
         if(!reuse){
         val frame=vertical().apply{background=backdrop()}
         val chrome=vertical().apply{setPadding(dp(10),dp(2),dp(10),dp(4));background=glass(18,238)}
@@ -206,9 +224,21 @@ class MainActivity:AppCompatActivity(){
             if(list.isEmpty()){val empty=block(root);empty.addView(label("Список пока пуст",17,fg,true));empty.addView(label("Найдите компанию по названию или тикеру либо импортируйте файл.",14,muted));wide(empty,button("Найти акцию"){search()})}
             val order=when(sort){"name"->compareBy<Asset>{it.name.lowercase()};"up"->compareByDescending<Asset>{quotes[it.symbol]?.percent?:Double.NEGATIVE_INFINITY};"down"->compareBy<Asset>{quotes[it.symbol]?.percent?:Double.POSITIVE_INFINITY};"price"->compareByDescending<Asset>{quotes[it.symbol]?.price?:Double.NEGATIVE_INFINITY};else->compareBy<Asset>{it.symbol}};display.sortedWith(compareBy<Asset>{if(it.symbol==selected)0 else 1}.then(order).thenBy{it.symbol}).forEach{a->rows.add(StockRow(a,quotes[a.symbol],a.symbol,a.name))}
         }
+        val match=pendingAlert
+        pendingAlert=null
+        val alertIndex=match?.let{target->rows.indexOfFirst{it.symbol==target}}?:-1
+        if(match!=null&&alertIndex>=0){
+            highlightedAlert=match;highlightStart=android.os.SystemClock.uptimeMillis()
+            ui.removeCallbacks(expireHighlight);ui.postDelayed(expireHighlight,7200)
+        }
         val signature=listOf(mode,filter,sort,assets.filter{it.list==mode||mode=="all"},if(mode=="portfolio") rows.map{listOf(it.symbol,it.quote?.price,it.quote?.currency)} else rows.isEmpty())
-        if(reuse){liveAdapter?.submit(root,rows.toList(),signature)}else{liveAdapter=StockRowsAdapter(root,rows.toList(),signature);scroll.adapter=liveAdapter;if(previousState!=null)scroll.layoutManager?.onRestoreInstanceState(previousState)}
-        deepLink?.let{symbol->deepLink=null;ui.post{if(!isFinishing&&!isDestroyed)openAsset(symbol)}}
+        if(reuse){liveAdapter?.submit(root,rows.toList(),signature)}else{
+            liveAdapter=StockRowsAdapter(root,rows.toList(),signature);scroll.adapter=liveAdapter
+            val manager=scroll.layoutManager as? LinearLayoutManager
+            if(alertIndex>=0)manager?.scrollToPositionWithOffset(alertIndex+1,dp(8))
+            else if(previousState!=null)manager?.onRestoreInstanceState(previousState)
+        }
+        if(match!=null&&alertIndex<0)ui.post{if(foreground&&!isFinishing&&!isDestroyed)openAsset(match)}
         renderedHeader=signature
         lastPrices=(quotes.values+store.quotes("gainers")+store.quotes("losers")).associate{it.symbol to it.price}
     }
@@ -267,9 +297,15 @@ class MainActivity:AppCompatActivity(){
             stock.action.setOnClickListener{current(holder)?.let(::edit)}
             return holder
         }
+        fun rebindHighlight(symbol:String?){
+            val index=data.indexOfFirst{it.symbol==symbol}
+            if(index>=0)notifyItemChanged(index+1)
+        }
+        override fun onViewRecycled(holder:Holder){holder.stock?.clearHighlight();super.onViewRecycled(holder)}
+        override fun onViewDetachedFromWindow(holder:Holder){holder.stock?.stopPulse();super.onViewDetachedFromWindow(holder)}
         override fun onBindViewHolder(holder:Holder,position:Int){
             holder.stock?.let{it.bind(data[position-1]);return}
-            val child=if(position==0)header else label("Yahoo Finance · возможна задержка · StockDay 0.3.1",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))}
+            val child=if(position==0)header else label("Yahoo Finance · возможна задержка",10,muted).apply{setPadding(dp(4),dp(8),dp(4),dp(8))}
             if(holder.container.childCount==1&&holder.container.getChildAt(0)===child)return
             holder.container.removeAllViews()
             (child.parent as? ViewGroup)?.removeView(child);holder.container.addView(child,FrameLayout.LayoutParams(-1,-2))
@@ -319,8 +355,35 @@ class MainActivity:AppCompatActivity(){
         private fun text(v:TextView,value:String){if(v.text.toString()!=value)v.text=value}
         private fun desc(v:View,value:String){if(v.contentDescription!=value)v.contentDescription=value}
         private fun tint(v:TextView,color:Int){if(v.currentTextColor!=color)v.setTextColor(color)}
+        private var pulse:android.animation.ValueAnimator?=null
+        private var markedAt=-1L
+        fun stopPulse(){pulse?.cancel();pulse=null}
+        fun clearHighlight(){
+            stopPulse();view.foreground=null;ticker.contentDescription=null;markedAt=-1
+        }
+        private fun showAlert(symbol:String){
+            if(highlightedAlert!=symbol){if(markedAt>=0)clearHighlight();return}
+            if(markedAt==highlightStart)return
+            clearHighlight()
+            markedAt=highlightStart
+            ticker.contentDescription="Из уведомления: $symbol"
+            val overlay=GradientDrawable().apply{cornerRadius=dp(12).toFloat()}
+            fun applyPulse(f:Float){
+                fun withAlpha(alpha:Int)=Color.argb(alpha,Color.red(accent),Color.green(accent),Color.blue(accent))
+                overlay.setColor(withAlpha(22+(f*28).toInt()))
+                overlay.setStroke(dp(2).coerceAtLeast(1),withAlpha(174+(f*81).toInt()))
+            }
+            applyPulse(0f);view.foreground=overlay
+            if(!android.animation.ValueAnimator.areAnimatorsEnabled()||android.os.SystemClock.uptimeMillis()-highlightStart>2200)return
+            pulse=android.animation.ValueAnimator.ofFloat(0f,1f,0f).apply{
+                duration=650L;repeatCount=1
+                addUpdateListener{applyPulse(it.animatedValue as Float)}
+                start()
+            }
+        }
         fun bind(item:StockRow){
             val a=item.asset;val q=item.quote;val symbol=item.symbol
+            showAlert(symbol)
             val percent=q?.percent;val color=changeColor(percent)
             val direction=when{percent==null->2;percent>0->1;percent<0->-1;else->0}
             if(direction!=lastDirection){

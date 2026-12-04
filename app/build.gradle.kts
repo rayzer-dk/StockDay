@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "dk.stockday.app"
     compileSdk = 35
-    defaultConfig { applicationId = "dk.stockday.app"; minSdk = 26; targetSdk = 35; versionCode = 25; versionName = "0.3.4" }
+    defaultConfig { applicationId = "dk.stockday.app"; minSdk = 26; targetSdk = 35; versionCode = 26; versionName = "0.3.5" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildTypes { release { isMinifyEnabled = false } }
 }
