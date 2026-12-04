@@ -105,6 +105,20 @@ class MainActivity:AppCompatActivity(){
         backgroundTintList=ColorStateList.valueOf(if(dark)color("#243547") else color("#E8F0F2"));rippleColor=ColorStateList.valueOf(if(dark)0x2861D9AD else 0x18087F69)
         when(s){"Сохранить","Применить","OK"->textIcon(this,R.drawable.lucide_check);"Закрыть","Отмена"->textIcon(this,R.drawable.lucide_close);"Найти акцию"->textIcon(this,R.drawable.lucide_search);"Удалить","Удалить из списка"->textIcon(this,R.drawable.lucide_trash)};setOnClickListener{on()}
     }
+    private fun sheetAction(row:LinearLayout,v:MaterialButton,w:Float=1f){
+        v.textSize=12f;v.maxLines=1;v.setPadding(dp(4),0,dp(4),0)
+        v.iconSize=dp(14);v.iconPadding=dp(3);v.cornerRadius=dp(10)
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(v,10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+        row.addView(v,LinearLayout.LayoutParams(0,dp(48),w).apply{if(row.childCount>0)marginStart=dp(6)})
+    }
+    private fun primaryAction(v:MaterialButton){
+        val tint=if(dark)bg else Color.WHITE
+        fillButton(v,accent,10);v.setTextColor(tint);textIcon(v,R.drawable.lucide_check,tint,14)
+    }
+    private fun warningAction(v:MaterialButton,icon:Int){
+        fillButton(v,if(dark)color("#422E3B") else color("#F8E8EB"),10)
+        v.setTextColor(red);textIcon(v,icon,red,14)
+    }
     private fun fillButton(v:MaterialButton,c:Int,r:Int=14){v.backgroundTintList=ColorStateList.valueOf(c);v.cornerRadius=dp(r)}
     private fun requestRefresh(){swipe?.isRefreshing=true;Refresh.now(this);ui.postDelayed({if(store.prefs.getString("status","")!="Обновление…")swipe?.isRefreshing=false},2500)}
     private fun switchTheme(){store.prefs.edit().putBoolean("theme",!dark).apply();animatePage=true;render()}
@@ -478,16 +492,23 @@ class MainActivity:AppCompatActivity(){
         wide(c,label(if(q==null)"Направление определится после первой новой котировки." else "Сейчас: ${Format.money(q.price)} ${q.currency}. Цель ниже — сигнал при падении, выше — при росте.",13,muted),8)
         val input=field("Цена цели",current?.level?.toString().orEmpty(),true)
         wide(c,input,4)
-        wide(c,button("Сохранить цель"){
+        val actions=horizontal()
+        val backButton=button("Назад"){d.dismiss();back()}
+        textIcon(backButton,R.drawable.lucide_close,accent,14);sheetAction(actions,backButton)
+        if(current!=null){
+            val remove=button("Снять"){targetBook.set(symbol,null,null);d.dismiss();back()}
+            remove.contentDescription="Снять цель";warningAction(remove,R.drawable.lucide_minus);sheetAction(actions,remove)
+        }
+        val save=button("Сохранить"){
             val level=Core.number(input.text?.toString())?.takeIf{it>0}
             if(level==null){input.error="Введите цену больше нуля";return@button}
             if(!targetBook.set(symbol,level,q)){input.error="Лимит: 300 целей";return@button}
             d.dismiss();back()
             if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),302)
-        },3)
-        if(current!=null)wide(c,button("Снять цель"){targetBook.set(symbol,null,null);d.dismiss();back()},1)
-        wide(c,button("Назад"){d.dismiss();back()},1)
+        }
+        save.contentDescription="Сохранить цель";primaryAction(save);sheetAction(actions,save,1.22f)
+        wide(c,actions,2)
     }
 
     private fun analysis(symbol:String,back:()->Unit){
@@ -676,20 +697,14 @@ class MainActivity:AppCompatActivity(){
         })
         d.setOnDismissListener{generation++;pending?.let{ui.removeCallbacks(it)};request?.cancel(true)}
     }
-    private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);c.addView(label(item.name,14,muted));val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint();minHeight=dp(44)};wide(c,show,4);wide(c,label("При изменении отметки соответствующие виджеты будут показывать только отмеченные акции.",11,muted),12)
-        val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);if(item.widget!=updated.widget||existing==null&&updated.widget||existing!=null&&existing.list!=kind){StockWidget.applySelection(this,updated.list);if(existing!=null&&existing.list!=kind)StockWidget.applySelection(this,existing.list)};StockWidget.updateAll(this);if(existing==null&&store.quotes().none{it.symbol==updated.symbol})Refresh.now(this);mode=kind;d.dismiss();render()};fillButton(save,accent,10);val saveTint=if(dark)bg else Color.WHITE
-        save.setTextColor(saveTint);textIcon(save,R.drawable.lucide_check,saveTint,14)
-        fun editorButton(v:MaterialButton,w:Float=1f){
-            v.textSize=11f;v.maxLines=1;v.setPadding(dp(3),0,dp(3),0);v.iconSize=dp(14);v.iconPadding=dp(3)
-            actions.addView(v,LinearLayout.LayoutParams(0,dp(44),w).apply{if(actions.childCount>0)marginStart=dp(6)})
-        }
-        editorButton(save,1.22f)
+    private fun editAsset(a:Asset){val existing=store.assets().firstOrNull{it.symbol==a.symbol&&it.list==a.list};val item=existing?:a;val(d,c)=modal(item.symbol);val name=field("Название",item.name);wide(c,name);val kinds=listOf("portfolio","watch");val group=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL};for((i,t) in listOf("Портфель","Наблюдение").withIndex())group.addView(RadioButton(this).apply{id=100+i;text=t;setTextColor(fg);buttonTintList=ColorStateList.valueOf(accent)});group.check(100+kinds.indexOf(item.list).coerceAtLeast(0));wide(c,group);val shares=field("Количество акций",item.shares?.toString().orEmpty(),true);val cost=field("Цена покупки за акцию",item.cost?.toString().orEmpty(),true);wide(c,shares);wide(c,cost);val currency=field("Валюта покупки (USD, DKK, EUR)",item.currency);wide(c,currency);c.addView(label("Цена покупки в валюте котировки.",12,muted));val show=MaterialSwitch(themed()).apply{text="Показывать в виджете";setTextColor(fg);isChecked=item.widget;buttonTint();minHeight=dp(44)};wide(c,show,4);wide(c,label("В режиме «Отмеченные» видны только выбранные акции.",11,muted),12)
+        val actions=horizontal();val save=button("Сохранить"){val n=Core.number(shares.text.toString());val b=Core.number(cost.text.toString());if(!shares.text.isNullOrBlank()&&n==null){shares.error="Некорректное число";return@button};if(!cost.text.isNullOrBlank()&&b==null){cost.error="Некорректное число";return@button};val kind=kinds[if(group.checkedRadioButtonId==100)0 else 1];val updated=item.copy(name=name.text.toString().trim(),list=kind,shares=n,cost=b,widget=show.isChecked,currency=currency.text.toString().trim().uppercase(java.util.Locale.ROOT));if(existing!=null&&existing.list!=kind)store.remove(existing);store.replace(updated);if(item.widget!=updated.widget||existing==null&&updated.widget||existing!=null&&existing.list!=kind){StockWidget.applySelection(this,updated.list);if(existing!=null&&existing.list!=kind)StockWidget.applySelection(this,existing.list)};StockWidget.updateAll(this);if(existing==null&&store.quotes().none{it.symbol==updated.symbol})Refresh.now(this);mode=kind;d.dismiss();render() }
+        val close=button("Закрыть"){d.dismiss()};sheetAction(actions,close)
         if(existing!=null){
             val remove=button("Удалить"){d.dismiss();val(confirm,box)=modal("Удалить ${item.symbol}?");wide(box,button("Удалить"){store.remove(item);StockWidget.updateAll(this);confirm.dismiss();render()});wide(box,button("Отмена"){confirm.dismiss()})}
-            fillButton(remove,if(dark)color("#422E3B") else color("#F8E8EB"),10);remove.setTextColor(red);textIcon(remove,R.drawable.lucide_trash,red,14);editorButton(remove)
+            warningAction(remove,R.drawable.lucide_trash);sheetAction(actions,remove)
         }
-        val close=button("Закрыть"){d.dismiss()};close.cornerRadius=dp(10);editorButton(close)
-        c.addView(View(this),LinearLayout.LayoutParams(-1,dp(8)))
+        primaryAction(save);sheetAction(actions,save,1.22f)
         wide(c,actions,2)
     }
     private fun MaterialSwitch.buttonTint(){val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf());thumbTintList=ColorStateList(states,intArrayOf(accent,muted));trackTintList=ColorStateList(states,intArrayOf(if(dark)0xFF315D53.toInt() else 0xFFB4DED3.toInt(),if(dark)0xFF384957.toInt() else 0xFFD6DFE4.toInt()))}

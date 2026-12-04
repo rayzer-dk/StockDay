@@ -51,11 +51,11 @@ tap_desc("Переключить тему")
 (out/"dark.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Редактировать TEST01")
 editor=dump()
-buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true") for t in ("Сохранить","Удалить","Закрыть")]
+buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true") for t in ("Закрыть","Удалить","Сохранить")]
 bounds=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in buttons]
 assert len({(b[1],b[3]) for b in bounds})==1, "Editor actions not in one row"
 assert all(bounds[i][2]<=bounds[i+1][0] for i in range(2)), "Editor buttons overlap"
-assert any("соответствующие виджеты" in n.attrib.get("text","") for n in editor.iter("node")), "Widget selection hint missing"
+assert any("видны только выбранные акции" in n.attrib.get("text","") for n in editor.iter("node")), "Widget selection hint missing"
 (out/"editor.png").write_bytes(adb("exec-out","screencap","-p"))
 # Verify persisted per-stock widget selection rather than only testing the filter function.
 widget_switch=next(n for n in editor.iter("node") if n.attrib.get("text")=="Показывать в виджете" and n.attrib.get("checkable")=="true")
@@ -63,16 +63,16 @@ assert widget_switch.attrib.get("checked")=="true"
 x1,y1,x2,y2=map(int,re.findall(r"\d+",widget_switch.attrib["bounds"]))
 adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 time.sleep(.5)
-x1,y1,x2,y2=bounds[0]
+x1,y1,x2,y2=bounds[2]
 adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 time.sleep(2)
 tap_desc("Редактировать TEST01")
 editor=dump()
 widget_switch=next(n for n in editor.iter("node") if n.attrib.get("text")=="Показывать в виджете" and n.attrib.get("checkable")=="true")
 assert widget_switch.attrib.get("checked")=="false", "Widget selection not persisted"
-buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true") for t in ("Сохранить","Удалить","Закрыть")]
+buttons=[next(n for n in editor.iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true") for t in ("Закрыть","Удалить","Сохранить")]
 bounds=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in buttons]
-x1,y1,x2,y2=bounds[-1]
+x1,y1,x2,y2=bounds[0]
 adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
 time.sleep(2)
 stock=next(n for n in dump().iter("node") if n.attrib.get("text")=="TEST01")
@@ -104,11 +104,23 @@ adb("shell","input","keyevent","4")
 # Permission grant keeps the outcome screen stable, independent of OS permission-dialog copy.
 if int(adb("shell","getprop","ro.build.version.sdk").strip()) >= 33:
     adb("shell","pm","grant",pkg,"android.permission.POST_NOTIFICATIONS")
-tap_node(by_text("Сохранить цель"))
+tap_desc("Сохранить цель")
 target_prefs=adb("exec-out","run-as",pkg,"cat","shared_prefs/stockday_price_targets.xml")
 goal_doc={e.attrib["name"]:e.text for e in ET.fromstring(target_prefs)}
 saved=json.loads(goal_doc["targets"])["TEST01"]
 assert (saved["level"],saved["baseline"],saved["currency"])==(11,12,"USD"), saved
+reopen=by_text("Цель: 11.00 USD")
+assert reopen is not None, "Saved target could not be reopened"
+tap_node(reopen)
+target_editor=dump()
+row=[]
+for key,attr in [("Назад","text"),("Снять цель","content-desc"),("Сохранить цель","content-desc")]:
+    row.append(next(n for n in target_editor.iter("node") if n.attrib.get(attr)==key and n.attrib.get("clickable")=="true"))
+boxes=[list(map(int,re.findall(r"\d+",n.attrib["bounds"]))) for n in row]
+assert len({(b[1],b[3]) for b in boxes})==1, "Target actions not in one row"
+assert all(boxes[i][2]<=boxes[i+1][0] for i in range(2)), "Target actions not ordered or overlap"
+(out/"target-editor.png").write_bytes(adb("exec-out","screencap","-p"))
+tap_node(row[0])
 tap_desc("Закрыть")
 tap_desc("Уведомления")
 assert any("TEST01" in n.attrib.get("text","") and "↓" in n.attrib.get("text","") for n in dump().iter("node")), "Saved lower target not listed"
