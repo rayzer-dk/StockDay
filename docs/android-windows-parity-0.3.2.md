@@ -1,0 +1,4 @@
+# StockDay Android 0.3.2
+Personal per-symbol price targets use fresh chronological quotes and the direction inferred at setup. Re-entry after leaving a target zone can alert again. Use the bell for target status and trigger history. Target checks use the existing automatic quote refresh; Android can defer background work. Windows JSON `positions` can carry targets; import preserves the direction when enough source information exists and never replaces an existing mobile target.
+
+The market tab shows large moves in tracked stocks separately from Yahoo's US market leaders. Stock sheets show one-year daily analysis and an explicitly hypothetical next-close 20/10 breakout simulation with transaction friction. Recent closes form the displayed range; the unfinished session is excluded. News, analyst expectations and company metrics are requested only on demand and are unavailable when Yahoo does not return them. No trading integrations or new polling tasks were added.

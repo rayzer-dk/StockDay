@@ -24,7 +24,7 @@ class Store(context: Context) {
         val text=raw.removePrefix("\uFEFF").trim(); if(!text.startsWith("[")&&!text.startsWith("{"))return Core.parseCsv(text,defaultList)
         fun read(arr:JSONArray,kind:String)= (0 until arr.length()).mapNotNull { i -> when(val x=arr.opt(i)){is JSONObject->asset(x,kind);is String->Core.symbol(x)?.let{Asset(it,list=kind,widgetSpecified=false)};else->null} }
         if(text.startsWith("["))return read(JSONArray(text),defaultList)
-        val root=JSONObject(text); val out=mutableListOf<Asset>(); for(k in listOf("portfolio","holdings","watchlist","watch","tracking","stocks","assets","items","data")) root.optJSONArray(k)?.let{out+=read(it,when(k){"portfolio","holdings"->"portfolio";"watchlist","watch","tracking"->"watch";else->defaultList})}
+        val root=JSONObject(text); val out=mutableListOf<Asset>(); for(k in listOf("portfolio","holdings","watchlist","watch","tracking","stocks","assets","items","positions","data")) root.optJSONArray(k)?.let{out+=read(it,when(k){"portfolio","holdings"->"portfolio";"watchlist","watch","tracking"->"watch";else->defaultList})}
         return if(out.isEmpty())listOfNotNull(asset(root,defaultList)) else out
     }
     fun assets():List<Asset> = synchronized(lock){

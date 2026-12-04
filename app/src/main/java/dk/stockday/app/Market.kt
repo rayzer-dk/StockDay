@@ -148,6 +148,35 @@ object Market {
             catch(_:Exception){}
         }
     }
+    fun cachedDailyHistory(symbol:String):PriceHistory?=synchronized(historyCache){
+        val now=android.os.SystemClock.elapsedRealtime()
+        historyCache[symbol to HistoryPeriod.YEAR]?.takeIf{now-it.stored<86_400_000L}?.value
+    }
+    private val researchLock=Any()
+    private val reports=object:LinkedHashMap<String,CompanyResearch>(24,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,CompanyResearch>?)=size>24
+    }
+    @Volatile private var researchRateUntil=0L
+    private val researchGate=java.util.concurrent.Semaphore(1)
+    fun research(symbol:String):CompanyResearch {
+        if(!researchGate.tryAcquire())throw IllegalStateException("Данные компании уже загружаются")
+        try{return loadResearch(symbol)}finally{researchGate.release()}
+    }
+    private fun loadResearch(symbol:String):CompanyResearch {
+        val ticker=Core.symbol(symbol)?:error("Некорректный тикер")
+        val now=System.currentTimeMillis()
+        synchronized(researchLock){reports[ticker]?.takeIf{now-it.at<(if(it.warnings.isEmpty())3_600_000L else 300_000L)}?.let{return it}}
+        if(now<researchRateUntil)throw RateLimitException()
+        fun request(path:String):JSONObject?{
+            if(Thread.currentThread().isInterrupted||System.currentTimeMillis()<researchRateUntil)return null
+            return try{get(path)}catch(_:RateLimitException){researchRateUntil=System.currentTimeMillis()+300_000L;null}catch(_:Exception){null}
+        }
+        val news=request("/v1/finance/search?q=${enc(ticker)}&quotesCount=0&newsCount=8")
+        val summary=request("/v10/finance/quoteSummary/${enc(ticker)}?modules=financialData,calendarEvents,price&formatted=false")
+        val parsed=ResearchParser.parse(ticker,summary,news,now)
+        synchronized(researchLock){reports[ticker]=parsed}
+        return parsed
+    }
     fun leaders(gainers:Boolean):List<Quote>{
         val id=if(gainers)"day_gainers" else "day_losers"
         val a=get("/v1/finance/screener/predefined/saved?scrIds=$id&count=10&formatted=false").getJSONObject("finance").getJSONArray("result").getJSONObject(0).getJSONArray("quotes")

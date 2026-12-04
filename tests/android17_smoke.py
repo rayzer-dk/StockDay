@@ -85,6 +85,34 @@ for period in ("День","Месяц","Квартал","Год","Всё вре�
 tap_desc("Период: День")
 assert any(n.attrib.get("content-desc")=="Период: День" and n.attrib.get("selected")=="true" for n in dump().iter("node")), "Chart range not selected"
 (out/"history-periods.png").write_bytes(adb("exec-out","screencap","-p"))
+# User can persist an actual lower target from the stock sheet without live networking.
+def tap_node(n):
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",n.attrib["bounds"]))
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    time.sleep(1)
+def by_text(t):
+    return next((n for n in dump().iter("node") if n.attrib.get("text")==t and n.attrib.get("clickable")=="true"),None)
+goal = by_text("Задать ценовую цель")
+if goal is None:
+    adb("shell","input","swipe","250","700","250","350","360")
+    goal=by_text("Задать ценовую цель")
+assert goal is not None, "Price-target action missing"
+tap_node(goal)
+tap_node(next(n for n in dump().iter("node") if n.attrib.get("class")=="android.widget.EditText"))
+adb("shell","input","text","11")
+adb("shell","input","keyevent","4")
+# Permission grant keeps the outcome screen stable, independent of OS permission-dialog copy.
+if int(adb("shell","getprop","ro.build.version.sdk").strip()) >= 33:
+    adb("shell","pm","grant",pkg,"android.permission.POST_NOTIFICATIONS")
+tap_node(by_text("Сохранить цель"))
+target_prefs=adb("exec-out","run-as",pkg,"cat","shared_prefs/stockday_price_targets.xml")
+goal_doc={e.attrib["name"]:e.text for e in ET.fromstring(target_prefs)}
+saved=json.loads(goal_doc["targets"])["TEST01"]
+assert (saved["level"],saved["baseline"],saved["currency"])==(11,12,"USD"), saved
+tap_desc("Закрыть")
+tap_desc("Уведомления")
+assert any("TEST01" in n.attrib.get("text","") and "↓" in n.attrib.get("text","") for n in dump().iter("node")), "Saved lower target not listed"
+(out/"price-targets.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Закрыть")
 tap_desc("Добавить акцию")
 search=dump()

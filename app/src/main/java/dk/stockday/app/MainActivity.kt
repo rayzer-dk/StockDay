@@ -32,6 +32,8 @@ import android.content.res.Configuration
 
 class MainActivity:AppCompatActivity(){
     private lateinit var store:Store
+    private val targetBook by lazy{TargetBook(this)}
+    private var deepLink:String?=null
     private lateinit var root:LinearLayout
     private var currentScroll:RecyclerView?=null
     private data class StockRow(val asset:Asset?,val quote:Quote?,val symbol:String,val name:String)
@@ -70,7 +72,7 @@ class MainActivity:AppCompatActivity(){
     override fun onStart(){super.onStart();foreground=true;store.prefs.registerOnSharedPreferenceChangeListener(listener);render()}
     override fun onStop(){foreground=false;store.prefs.unregisterOnSharedPreferenceChangeListener(listener);ui.removeCallbacks(rerender);currentScroll?.animate()?.cancel();super.onStop()}
     override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);readIntent(i);render()}
-    private fun readIntent(i:Intent){mode=i.getStringExtra("mode")?.takeIf{it in listOf("portfolio","watch","all","gainers","losers")}?:mode;selected=i.getStringExtra("symbol")}
+    private fun readIntent(i:Intent){mode=i.getStringExtra("mode")?.takeIf{it in listOf("portfolio","watch","all","gainers","losers")}?:mode;selected=i.getStringExtra("symbol");deepLink=selected?.takeIf{i.data?.scheme=="stockday"&&i.data?.authority=="price-target"}}
     override fun onSaveInstanceState(b:Bundle){b.putString("mode",mode);super.onSaveInstanceState(b)}
     override fun onDestroy(){store.prefs.unregisterOnSharedPreferenceChangeListener(listener);ui.removeCallbacksAndMessages(null);net.shutdownNow();diffExecutor.shutdownNow();super.onDestroy()}
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -132,6 +134,7 @@ class MainActivity:AppCompatActivity(){
         addIcon(header,R.drawable.lucide_refresh,"Обновить котировки"){requestRefresh()}
         addIcon(header,if(dark)R.drawable.lucide_sun else R.drawable.lucide_moon,"Переключить тему"){switchTheme()}
         addIcon(header,R.drawable.lucide_monitor,"Виджеты"){widgetSettings()}
+        addIcon(header,R.drawable.lucide_bell,"Уведомления"){targets()}
         addIcon(header,R.drawable.lucide_settings,"Настройки"){settings()}
         wide(chrome,header,4)
         val tabs=horizontal().apply{background=glass(22,180);setPadding(dp(3),dp(3),dp(3),dp(3))}
@@ -161,6 +164,7 @@ class MainActivity:AppCompatActivity(){
         val assets=store.assets();val quotes=store.quotes().associateBy{it.symbol}
         if(mode in setOf("gainers","losers")){
             val row=horizontal();for((key,name,id) in listOf(Triple("gainers","Рост",R.drawable.lucide_up),Triple("losers","Падение",R.drawable.lucide_down))){val v=button(name){navigate(key)};val tint=if(key=="gainers")green else red;v.setTextColor(tint);textIcon(v,id,tint);fillButton(v,if(mode==key) (if(dark)color("#293E45") else color("#DAECE7")) else Color.TRANSPARENT);weight(row,v)};wide(root,row,4)
+            wide(root,button("Движение моих акций"){signals()},2)
             wide(root,label("Топ-10 · рынок США (выборка Yahoo)",12,muted,true),4);val q=store.quotes(mode)
             if(q.isEmpty())wide(block(root),label("Нет данных. Обновите котировки.",15,muted))
             q.forEach{item->rows.add(StockRow(null,item,item.symbol,item.name))}
@@ -179,6 +183,7 @@ class MainActivity:AppCompatActivity(){
         }
         val signature=listOf(mode,filter,sort,assets.filter{it.list==mode||mode=="all"},if(mode=="portfolio") rows.map{listOf(it.symbol,it.quote?.price,it.quote?.currency)} else rows.isEmpty())
         if(reuse){liveAdapter?.submit(root,rows.toList(),signature)}else{liveAdapter=StockRowsAdapter(root,rows.toList(),signature);scroll.adapter=liveAdapter;if(previousState!=null)scroll.layoutManager?.onRestoreInstanceState(previousState)}
+        deepLink?.let{symbol->deepLink=null;ui.post{if(!isFinishing&&!isDestroyed)openAsset(symbol)}}
         renderedHeader=signature
         lastPrices=(quotes.values+store.quotes("gainers")+store.quotes("losers")).associate{it.symbol to it.price}
     }
@@ -412,8 +417,165 @@ class MainActivity:AppCompatActivity(){
         load(active)
         if(a?.list=="portfolio"){wide(c,profitLabel(q?.let{Core.pnl(a,it)},q?.currency.orEmpty(),14),4)}
         wide(c,label("Котировка: ${Format.date(q?.time?:0L)} · Yahoo Finance",11,muted),8)
+        val back={showQuote(a,q,symbol,name,edit)}
+        val target=targetBook.find(symbol)
+        val goalText=target?.let{"Цель: ${Format.money(it.level)} ${it.currency}"}?:"Задать ценовую цель"
+        val goal=button(goalText){targetEditor(symbol,q,back)};textIcon(goal,R.drawable.lucide_bell);wide(c,goal,3)
+        val extras=horizontal()
+        weight(extras,button("Анализ"){analysis(symbol,back)}.apply{textSize=12f})
+        weight(extras,button("Отчётность и новости"){company(symbol,back)}.apply{textSize=12f})
+        wide(c,extras,4)
         val action=button(if(a==null)"Добавить акцию" else "Редактировать"){d.dismiss();edit()};textIcon(action,if(a==null)R.drawable.lucide_plus else R.drawable.lucide_pencil);wide(c,action,0)
     }
+    private fun openAsset(symbol:String){
+        val a=store.assets().firstOrNull{it.symbol==symbol}
+        val q=store.quotes().firstOrNull{it.symbol==symbol}
+            ?:store.quotes("gainers").firstOrNull{it.symbol==symbol}
+            ?:store.quotes("losers").firstOrNull{it.symbol==symbol}
+        showQuote(a,q,symbol,a?.name.orEmpty()){editAsset(a?:Asset(symbol,q?.name.orEmpty()))}
+    }
+
+    private fun targets(){
+        val(_,c)=modal("Уведомления")
+        val quotes=store.quotes().associateBy{it.symbol}
+        val goals=targetBook.all()
+        val hits=targetBook.history()
+        wide(c,label("Ценовые цели",15,fg,true),5)
+        if(goals.isEmpty())wide(c,label("Откройте карточку акции и задайте цель.",13,muted),8)
+        if(!getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()){
+            wide(c,button("Включить уведомления Android"){
+                if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),302)
+                else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))
+            },4)
+        }
+        fun goalRows(limit:Int){
+            goals.take(limit).forEach{t->
+                val arrow=when{t.direction<0->"↓";t.direction>0->"↑";else->"·"}
+                val q=quotes[t.symbol]?.takeIf{it.price>0&&it.currency==t.currency}
+                val delta=q?.let{Format.change((t.level/it.price-1)*100)}?.let{" ($it)"}.orEmpty()
+                val status=when{t.direction==0->"ждём новой цены";t.reached->"достигнута";q!=null->"сейчас ${Format.money(q.price)}$delta";else->"нет свежей цены"}
+                wide(c,button("${t.symbol}  $arrow ${Format.money(t.level)} ${t.currency} · $status"){openAsset(t.symbol)}.apply{textSize=12f},1)
+            }
+        }
+        fun historyRows(){
+            wide(c,label("История срабатываний",15,fg,true),6)
+            if(hits.isEmpty())wide(c,label("Пока нет срабатываний.",13,muted),5)
+            hits.forEach{h->
+                val arrow=if(h.direction<0)"↓" else "↑"
+                wide(c,button("${h.symbol} $arrow ${Format.money(h.price)} ${h.currency} · ${Format.date(h.at)}"){openAsset(h.symbol)}.apply{textSize=12f},1)
+            }
+        }
+        goalRows(20)
+        if(goals.size>20)wide(c,button("Все цели (${goals.size})"){val(_,all)=modal("Все цели");goals.forEach{t->wide(all,button("${t.symbol} · ${Format.money(t.level)} ${t.currency}"){openAsset(t.symbol)},1)}},3)
+        historyRows()
+    }
+
+    private fun targetEditor(symbol:String,reference:Quote?,back:()->Unit){
+        val(d,c)=modal("$symbol · ценовая цель")
+        val current=targetBook.find(symbol)
+        val q=reference?.takeIf{it.currency.isNotBlank()}
+        wide(c,label(if(q==null)"Направление определится после первой новой котировки." else "Сейчас: ${Format.money(q.price)} ${q.currency}. Цель ниже — сигнал при падении, выше — при росте.",13,muted),8)
+        val input=field("Цена цели",current?.level?.toString().orEmpty(),true)
+        wide(c,input,4)
+        wide(c,button("Сохранить цель"){
+            val level=Core.number(input.text?.toString())?.takeIf{it>0}
+            if(level==null){input.error="Введите цену больше нуля";return@button}
+            if(!targetBook.set(symbol,level,q)){input.error="Лимит: 300 целей";return@button}
+            d.dismiss();back()
+            if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),302)
+        },3)
+        if(current!=null)wide(c,button("Снять цель"){targetBook.set(symbol,null,null);d.dismiss();back()},1)
+        wide(c,button("Назад"){d.dismiss();back()},1)
+    }
+
+    private fun analysis(symbol:String,back:()->Unit){
+        val(d,c)=modal("$symbol · анализ")
+        val body=vertical()
+        wide(c,body,3);wide(c,button("Назад"){d.dismiss();back()},4)
+        fun display(h:PriceHistory){
+            body.removeAllViews()
+            val m=StockAnalysis.analyze(h)
+            wide(body,label("Завершённых дневных сессий: ${m.samples}. Текущая сессия исключена.",12,muted),6)
+            fun line(name:String,value:String)=wide(body,label("$name · $value",14,fg),4)
+            fun price(v:Double?)=v?.let{Format.money(it)}?:"—"
+            line("Средние 20 / 50 / 200",listOf(m.sma20,m.sma50,m.sma200).joinToString(" / "){price(it)})
+            line("Изменение 20 / 60",listOf(m.momentum20,m.momentum60).joinToString(" / "){Format.change(it)})
+            line("RSI 14",price(m.rsi));line("MACD / сигнальная","${price(m.macd)} / ${price(m.signal)}")
+            line("Волатильность / просадка","${Format.change(m.volatility)} / ${Format.change(m.drawdown)}")
+            line("Диапазон закрытий за 20 сессий","${price(m.support)} – ${price(m.resistance)} ${h.currency}")
+            val b=StockAnalysis.backtest(h)
+            if(b!=null){
+                wide(body,label("Исторический тест: пробой 20 / выход 10",15,fg,true),6)
+                line("Период", "${b.from} – ${b.to}")
+                line("Правило / держать","${Format.change(b.strategy)} / ${Format.change(b.hold)}")
+                line("Просадка / закрытые сделки","${Format.change(b.drawdown)} / ${b.trades} (прибыльных: ${b.wins})")
+                wide(body,label("Условное исполнение на следующем закрытии, издержки 0,2% на операцию. Не прогноз.",11,muted),6)
+            }
+        }
+        Market.cachedDailyHistory(symbol)?.let{display(it);return}
+        wide(body,label("Загрузка дневной истории…",13,muted),8)
+        val request=net.submit{
+            val result=runCatching{Market.history(symbol,HistoryPeriod.YEAR)}
+            ui.post{if(d.isShowing)result.onSuccess(::display).onFailure{
+                body.removeAllViews();wide(body,label("Дневная история сейчас недоступна.",13,muted),8)
+                wide(body,button("Повторить"){analysis(symbol,back)},4)
+            }}
+        }
+        d.setOnDismissListener{request.cancel(true)}
+    }
+
+    private fun company(symbol:String,back:()->Unit){
+        val(d,c)=modal("$symbol · отчётность и новости")
+        val body=vertical();wide(c,body,3);wide(c,button("Назад"){d.dismiss();back()},4)
+        wide(body,label("Загрузка данных компании…",13,muted),8)
+        val request=net.submit{
+            val result=runCatching{Market.research(symbol)}
+            ui.post{
+                if(!d.isShowing)return@post
+                body.removeAllViews()
+                result.onSuccess{r->
+                    fun metric(key:String,title:String,currency:String="",factor:Double=1.0){
+                        r.measures[key]?.let{wide(body,label("$title · ${Format.money(it*factor)}$currency",13,fg),3)}
+                    }
+                    val cur=r.priceCurrency.takeIf{it.isNotBlank()}?.let{" $it"}.orEmpty()
+                    val fin=r.financialCurrency.takeIf{it.isNotBlank()}?.let{" $it"}.orEmpty()
+                    wide(body,label("Дата отчёта: ${r.earnings.joinToString(" – ").ifBlank{"нет данных"}}",13,fg),4)
+                    metric("targetMeanPrice","Средняя оценка аналитиков",cur)
+                    metric("targetLowPrice","Нижняя оценка",cur);metric("targetHighPrice","Верхняя оценка",cur)
+                    metric("numberOfAnalystOpinions","Число оценок")
+                    metric("totalRevenue","Выручка",fin);metric("totalCash","Денежные средства",fin);metric("totalDebt","Долг",fin);metric("freeCashflow","Свободный денежный поток",fin)
+                    metric("revenueGrowth","Рост выручки","%",100.0);metric("earningsGrowth","Рост прибыли","%",100.0)
+                    metric("profitMargins","Маржа","%",100.0);metric("debtToEquity","Долг / капитал","%")
+                    r.warnings.forEach{wide(body,label(it,12,muted),3)}
+                    wide(body,label("Новости · Yahoo Finance",15,fg,true),5)
+                    if(r.news.isEmpty())wide(body,label("Нет доступных новостей по этому тикеру.",12,muted),5)
+                    r.news.forEach{n->
+                        wide(body,button(n.title){runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(n.url)))}.onFailure{
+                            Toast.makeText(this,"Не удалось открыть ссылку",Toast.LENGTH_SHORT).show()
+                        }}.apply{textSize=12f;maxLines=3},2)
+                        wide(body,label("${n.publisher} · ${Format.date(n.published)}",11,muted),4)
+                    }
+                }.onFailure{wide(body,label("Данные компании сейчас недоступны.",13,muted),6);wide(body,button("Повторить"){company(symbol,back)},4)}
+            }
+        }
+        d.setOnDismissListener{request.cancel(true)}
+    }
+
+    private fun signals(){
+        val(_,c)=modal("Движение ваших акций")
+        val limit=store.prefs.getInt("alert_threshold",10).coerceIn(1,100)
+        val symbols=store.assets().map{it.symbol}.toSet()
+        val listed=store.quotes().filter{q->
+            val p=q.percent
+            q.symbol in symbols&&p!=null&&kotlin.math.abs(p)>=limit&&System.currentTimeMillis()-q.time in 0..5*86_400_000L
+        }.sortedByDescending{kotlin.math.abs(it.percent?:0.0)}
+        wide(c,label("Отклонение от предыдущего закрытия: от $limit%. Портфель и наблюдение.",12,muted),6)
+        if(listed.isEmpty())wide(c,label("Пока нет котировок с движением на $limit% и больше.",13,muted),6)
+        listed.take(40).forEach{q->wide(c,button("${q.symbol} · ${Format.change(q.percent)} · ${Format.date(q.time)}"){openAsset(q.symbol)},1)}
+    }
+
     private fun listFilter(){val(d,c)=modal("Фильтр акций");val input=field("Название или тикер",filter);wide(c,input);wide(c,button("Применить"){filter=input.text.toString().trim();d.dismiss();render()});wide(c,button("Сбросить"){filter="";d.dismiss();render()})}
     private fun sortDialog(){val(d,c)=modal("Сортировка");for((key,name) in listOf("ticker" to "Тикер А–Я","name" to "Название А–Я","up" to "Рост: сначала лидеры","down" to "Падение: сначала лидеры","price" to "Цена: по убыванию"))wide(c,button((if(sort==key)"✓ " else "")+name){sort=key;d.dismiss();render()})}
     private fun modal(title:String):Pair<Dialog,LinearLayout>{dialog?.dismiss();val d=BottomSheetDialog(themed());dialog=d;val scroll=ScrollView(this);val content=vertical().apply{background=glass(24,255);setPadding(dp(14),dp(12),dp(14),dp(10))};scroll.addView(content);val head=horizontal();weight(head,label(title,19,fg,true));addIcon(head,R.drawable.lucide_close,"Закрыть"){d.dismiss()};wide(content,head,4);d.setContentView(scroll);d.show();d.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED;d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);return d to content}
@@ -573,7 +735,7 @@ class MainActivity:AppCompatActivity(){
     private fun importFile(){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),101)}
     private fun exportFile(){startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"StockDay_${mode}.csv"),102)}
     @Deprecated("Activity result") override fun onActivityResult(req:Int,result:Int,data:Intent?){super.onActivityResult(req,result,data);if(result!=RESULT_OK)return;val uri=data?.data?:return;val kind=if(mode=="portfolio")"portfolio" else "watch"
-        runCatching{if(req==101){val raw=contentResolver.openInputStream(uri)?.use{stream->val b=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0;while(true){val n=stream.read(buffer);if(n<0)break;total+=n;require(total<=2*1024*1024){"Файл больше 2 МБ"};b.write(buffer,0,n)};b.toString("UTF-8")}?:error("Файл не открыт");val items=store.parseImport(raw,kind);require(items.isNotEmpty()){ "Нет распознанных тикеров" };val count=store.importAssets(items);StockWidget.updateAll(this);Refresh.now(this);val(d,c)=modal("Импорт завершён");wide(c,label("Распознано: ${items.size}\nНовых позиций: $count\nДубликаты объединены по списку и тикеру.",16,fg),14);wide(c,button("OK"){d.dismiss();render()},2)}else if(req==102){val items=store.assets().filter{mode=="all"||it.list==mode};contentResolver.openOutputStream(uri,"wt")?.use{it.write(Core.exportCsv(items).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");Toast.makeText(this,"Экспорт завершён",Toast.LENGTH_SHORT).show()}}.onFailure{val(d,c)=modal("Ошибка файла");c.addView(label(it.message?:"Не удалось обработать файл",14,red));wide(c,button("OK"){d.dismiss()})}}
+        runCatching{if(req==101){val raw=contentResolver.openInputStream(uri)?.use{stream->val b=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0;while(true){val n=stream.read(buffer);if(n<0)break;total+=n;require(total<=2*1024*1024){"Файл больше 2 МБ"};b.write(buffer,0,n)};b.toString("UTF-8")}?:error("Файл не открыт");val items=store.parseImport(raw,kind);require(items.isNotEmpty()){ "Нет распознанных тикеров" };val count=store.importAssets(items);val goals=targetBook.importWindows(raw);StockWidget.updateAll(this);Refresh.now(this);val(d,c)=modal("Импорт завершён");wide(c,label("Распознано: ${items.size}\nНовых позиций: $count\nИмпортировано ценовых целей: $goals\nДубликаты объединены по списку и тикеру.",16,fg),14);wide(c,button("OK"){d.dismiss();render()},2)}else if(req==102){val items=store.assets().filter{mode=="all"||it.list==mode};contentResolver.openOutputStream(uri,"wt")?.use{it.write(Core.exportCsv(items).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");Toast.makeText(this,"Экспорт завершён",Toast.LENGTH_SHORT).show()}}.onFailure{val(d,c)=modal("Ошибка файла");c.addView(label(it.message?:"Не удалось обработать файл",14,red));wide(c,button("OK"){d.dismiss()})}}
     private class Spark(context:android.content.Context,private val points:List<Double>,private val lineColor:Int,private val selection:((Int,Double)->Unit)?=null):View(context){
         private val density=resources.displayMetrics.density
         private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=lineColor;strokeWidth=1.8f*density;style=Paint.Style.STROKE;strokeJoin=Paint.Join.ROUND;strokeCap=Paint.Cap.ROUND}

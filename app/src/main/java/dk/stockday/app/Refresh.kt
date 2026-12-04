@@ -26,7 +26,8 @@ class QuoteWorker(c:Context,p:WorkerParameters):Worker(c,p){
         if(now<p.getLong("rate_limit_until",0L)){s.setStatus("Лимит источника · обновление отложено",false,false);return ListenableWorker.Result.success()}
         val economy=p.getBoolean("economy",true);val interval=p.getLong("interval",15).coerceIn(15,1440)
         val cached=s.quotes().associateBy{it.symbol};val assets=s.assets().distinctBy{it.symbol}
-        val due=RefreshPolicy.due(assets.map{it.symbol},cached.mapValues{it.value.fetched},now,if(manual)60_000L else interval*60_000L-30_000L)
+        val targetBook=TargetBook(c)
+        val due=RefreshPolicy.due((assets.map{it.symbol}+targetBook.all().map{it.symbol}).distinct(),cached.mapValues{it.value.fetched},now,if(manual)60_000L else interval*60_000L-30_000L)
         val leaderDue=p.getBoolean("leaders",true)&&now-p.getLong("leaders_attempt",0L)>=(if(manual)60_000L else if(economy)3_600_000L else interval*60_000L)
         if(due.isEmpty()&&!leaderDue){s.setStatus("Данные актуальны",false,false);return ListenableWorker.Result.success()}
         val start=android.os.SystemClock.elapsedRealtime();val budget=TimeUnit.SECONDS.toMillis(if(manual)100 else 65)
@@ -66,7 +67,7 @@ class QuoteWorker(c:Context,p:WorkerParameters):Worker(c,p){
             val ok=fresh.size+leaders.size
             val status=when{rateLimited->"Лимит источника · обновлено ${fresh.size}/${due.size}";isStopped->"Обновление отложено Android";failed==0->"Обновлено";ok>0->"Частично обновлено · ${fresh.size}/${due.size}";else->"Источник недоступен"}
             s.commitRefresh(fresh.values.toList(),leaders,status,ok>0,failed==0&&!isStopped,calls)
-            if(fresh.isNotEmpty())PriceAlerts.publish(c,s,fresh.values.toList())
+            if(fresh.isNotEmpty()){val values=fresh.values.toList();TargetNotifier.show(c,targetBook.observe(values));PriceAlerts.publish(c,s,values)}
         }finally{if(fresh.isNotEmpty()||leaders.isNotEmpty())StockWidget.updateAll(c)}
         return ListenableWorker.Result.success()
     }
