@@ -325,15 +325,15 @@ class MainActivity:AppCompatActivity(){
         private val left=vertical()
         private fun single(size:Int,tint:Int,bold:Boolean=false)=label("",size,tint,bold).apply{includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         private val ticker=single(15,fg,true)
-        private val titleLine=horizontal()
-        private val targetMark=single(12,accent,true).apply{
+        private val targetTint=if(dark)0xFFFFC65A.toInt() else 0xFF805100.toInt()
+        private val targetMark=single(15,targetTint,true).apply{
             gravity=Gravity.CENTER
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            visibility=View.GONE
+            visibility=View.INVISIBLE
             background=GradientDrawable().apply{
                 shape=GradientDrawable.OVAL
-                setColor(Color.argb(if(dark)38 else 26,Color.red(accent),Color.green(accent),Color.blue(accent)))
-                setStroke(dp(1).coerceAtLeast(1),Color.argb(if(dark)175 else 150,Color.red(accent),Color.green(accent),Color.blue(accent)))
+                setColor(Color.argb(if(dark)38 else 26,Color.red(targetTint),Color.green(targetTint),Color.blue(targetTint)))
+                setStroke(dp(1).coerceAtLeast(1),Color.argb(175,Color.red(targetTint),Color.green(targetTint),Color.blue(targetTint)))
             }
         }
         private val company=single(11,muted).apply{maxLines=if(compact)1 else 2}
@@ -358,13 +358,12 @@ class MainActivity:AppCompatActivity(){
         private var lastAction=0
         private var lastGraph:Pair<List<Double>,Int>?=null
         init{
-            titleLine.addView(ticker,LinearLayout.LayoutParams(-2,-2,1f))
-            titleLine.addView(targetMark,LinearLayout.LayoutParams(dp(17),dp(17)).apply{marginStart=dp(4)})
-            left.addView(titleLine,LinearLayout.LayoutParams(-2,-2));left.addView(company)
+            left.addView(ticker,LinearLayout.LayoutParams(-1,-2));left.addView(company)
             purchaseRow.addView(quantity)
             purchaseRow.addView(purchaseIcon,LinearLayout.LayoutParams(dp(14),dp(13)).apply{marginStart=dp(4);marginEnd=dp(2)})
             purchaseRow.addView(purchase,LinearLayout.LayoutParams(0,-2,1f));left.addView(purchaseRow,LinearLayout.LayoutParams(-1,-2))
             weight(row,left)
+            row.addView(targetMark,LinearLayout.LayoutParams(dp(22),dp(22)).apply{marginStart=dp(4);marginEnd=dp(8)})
             row.addView(trend,LinearLayout.LayoutParams(dp(if(resources.configuration.screenWidthDp>=360)36 else 28),dp(24)).apply{marginStart=dp(3);marginEnd=dp(4)})
             for(v in listOf(price,movement,pnl))right.addView(v,LinearLayout.LayoutParams(-2,-2).apply{gravity=Gravity.END})
             row.addView(right,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
@@ -405,12 +404,16 @@ class MainActivity:AppCompatActivity(){
             val a=item.asset;val q=item.quote;val symbol=item.symbol
             showAlert(symbol)
             val marker=item.marker
-            visible(targetMark,marker!=null)
+            val markerVisibility=if(marker==null)View.INVISIBLE else View.VISIBLE
+            if(targetMark.visibility!=markerVisibility)targetMark.visibility=markerVisibility
             if(marker!=null){
                 text(targetMark,marker.glyph)
                 val value=(Format.money(marker.level)+" "+marker.currency).trim()
                 desc(targetMark,"Цель $symbol: ${marker.directionLabel}, $value")
-            }else targetMark.contentDescription=null
+            }else{
+                text(targetMark,"")
+                targetMark.contentDescription=null
+            }
             val percent=q?.percent;val color=changeColor(percent)
             val direction=when{percent==null->2;percent>0->1;percent<0->-1;else->0}
             if(direction!=lastDirection){

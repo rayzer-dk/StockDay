@@ -59,9 +59,9 @@ class StockWidgetRowsService:RemoteViewsService(){
             val direction=when{percent==null->"";percent>0->"↑ ";percent<0->"↓ ";else->""}
             return RemoteViews(context.packageName,R.layout.stock_widget_row).apply{
                 setTextViewText(R.id.widget_symbol,row.first+(if(stale)" ·" else ""))
-                setViewVisibility(R.id.widget_target,if(target==null)View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.widget_target,if(target==null)View.INVISIBLE else View.VISIBLE)
                 setTextViewText(R.id.widget_target,target?.glyph.orEmpty())
-                setTextColor(R.id.widget_target,if(dark)0xFF6EE7F2.toInt() else 0xFF0E6674.toInt())
+                setTextColor(R.id.widget_target,if(dark)0xFFFFC65A.toInt() else 0xFF805100.toInt())
                 setContentDescription(R.id.widget_target,target?.let{"Цель: ${it.directionLabel}"}.orEmpty())
                 setTextViewText(R.id.widget_price,Format.money(q?.price)+" "+q?.currency.orEmpty())
                 setTextViewText(R.id.widget_change,direction+Format.change(percent))

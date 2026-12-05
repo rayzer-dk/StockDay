@@ -159,6 +159,13 @@ portfolio = list(dump().iter("node"))
 assert any(n.attrib.get("content-desc")=="Цель TEST01: ниже, 11.00 USD" and n.attrib.get("text")=="↓" for n in portfolio), "New lower marker did not refresh"
 assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("text")=="↑" for n in portfolio), "Rising marker disappeared"
 assert not any(n.attrib.get("content-desc","").startswith("Цель TEST03:") for n in portfolio), "Plain row got the marker of another row"
+target_node=next(n for n in portfolio if n.attrib.get("content-desc")=="Цель TEST01: ниже, 11.00 USD")
+ticker_node=next(n for n in portfolio if n.attrib.get("text")=="TEST01")
+price_node=next(n for n in portfolio if n.attrib.get("text")=="12.00 USD")
+target_bounds=list(map(int,re.findall(r"\d+",target_node.attrib["bounds"])))
+ticker_bounds=list(map(int,re.findall(r"\d+",ticker_node.attrib["bounds"])))
+price_bounds=list(map(int,re.findall(r"\d+",price_node.attrib["bounds"])))
+assert ticker_bounds[2] <= target_bounds[0] < target_bounds[2] <= price_bounds[0], "Goal must sit between ticker and quote"
 (out/"target-markers.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Добавить акцию")
 search=dump()

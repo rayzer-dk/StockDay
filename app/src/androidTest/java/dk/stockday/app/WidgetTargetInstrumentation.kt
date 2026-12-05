@@ -17,7 +17,7 @@ class WidgetTargetInstrumentation : Instrumentation() {
         val result = runCatching { verifyRows() }
         val report = Bundle()
         report.putString("stream", result.exceptionOrNull()?.stackTraceToString()
-            ?: "Widget target rows OK: above, below, pending, hidden, stale, removed, dark/light")
+            ?: "Widget target rows OK: above, below, pending, hidden, stale, removed, centered amber dark/light")
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
     }
 
@@ -40,18 +40,18 @@ class WidgetTargetInstrumentation : Instrumentation() {
             for (dark in listOf(true, false)) {
                 s.prefs.edit().putBoolean("dark_$id", dark).apply()
                 factory.onDataSetChanged()
-                verifyInstalledRows(factory, symbols.zip(listOf("↑", "↓", "•", "")).toMap())
+                verifyInstalledRows(factory, symbols.zip(listOf("↑", "↓", "•", "")).toMap(),dark)
             }
             check(targets.set("TESTA", null, null))
             factory.onDataSetChanged()
-            verifyInstalledRows(factory, symbols.zip(listOf("", "↓", "•", "")).toMap())
+            verifyInstalledRows(factory, symbols.zip(listOf("", "↓", "•", "")).toMap(),false)
         } finally {
             factory.onDestroy()
             symbols.forEach { targets.set(it, null, null) }
         }
     }
 
-    private fun verifyInstalledRows(factory: StockWidgetRowsService.RowsFactory, expected: Map<String, String>) {
+    private fun verifyInstalledRows(factory: StockWidgetRowsService.RowsFactory, expected: Map<String, String>, dark: Boolean) {
         val seen = mutableSetOf<String>()
         val c = targetContext
         check(factory.getCount() == expected.size)
@@ -61,13 +61,22 @@ class WidgetTargetInstrumentation : Instrumentation() {
                 val parent = FrameLayout(c)
                 for (i in 0 until factory.getCount()) {
                     val view = checkNotNull(factory.getViewAt(i)).apply(c, parent)
-                    val ticker = view.findViewById<TextView>(R.id.widget_symbol).text.toString()
+                    val width = (260 * c.resources.displayMetrics.density).toInt()
+                    view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                    view.layout(0, 0, width, view.measuredHeight)
+                    val tickerView = view.findViewById<TextView>(R.id.widget_symbol)
+                    val ticker = tickerView.text.toString()
                     check(ticker.endsWith(" ·")) { "Stale quote indicator disappeared: $ticker" }
                     val symbol = ticker.removeSuffix(" ·")
                     val glyph = expected.getValue(symbol)
                     val marker = view.findViewById<TextView>(R.id.widget_target)
                     check(marker.text.toString() == glyph) { "Wrong target marker for $symbol" }
-                    check(marker.visibility == if (glyph.isEmpty()) View.GONE else View.VISIBLE)
+                    check(marker.visibility == if (glyph.isEmpty()) View.INVISIBLE else View.VISIBLE)
+                    val price = view.findViewById<TextView>(R.id.widget_price)
+                    check(tickerView.right <= marker.left && marker.right <= price.left)
+                    check((marker.left + marker.right) / 2.0 / width in 0.30..0.54)
+                    check(marker.currentTextColor == if (dark) 0xFFFFC65A.toInt() else 0xFF805100.toInt())
                     check(marker.contentDescription.isNullOrEmpty() == glyph.isEmpty())
                     check(view.findViewById<TextView>(R.id.widget_change).text.startsWith("↓ "))
                     seen.add(symbol)
