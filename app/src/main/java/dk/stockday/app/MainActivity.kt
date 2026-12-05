@@ -176,7 +176,7 @@ class MainActivity:AppCompatActivity(){
         val chrome=vertical().apply{setPadding(dp(10),dp(2),dp(10),dp(4));background=glass(18,238)}
         frame.addView(chrome)
         val header=horizontal()
-        val brand=label("StockDay",if(resources.configuration.screenWidthDp<350)15 else 21,fg,true).apply{
+        val brand=label(getString(R.string.app_name),if(resources.configuration.screenWidthDp<350)15 else 21,fg,true).apply{
             setSingleLine(true);ellipsize=android.text.TextUtils.TruncateAt.END;gravity=Gravity.CENTER_VERTICAL
             androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this,11,if(resources.configuration.screenWidthDp<350)15 else 21,1,android.util.TypedValue.COMPLEX_UNIT_SP)
         }
@@ -822,7 +822,7 @@ class MainActivity:AppCompatActivity(){
         val(d,c)=modal("Виджеты")
         val ids=StockWidget.ids(this)
         val kinds=mapOf("portfolio" to "Портфель","watch" to "Наблюдение","all" to "Все акции","marked" to "Отмеченные акции","gainers" to "Рост","losers" to "Падение")
-        if(ids.isEmpty())wide(c,label("Добавьте StockDay на главный экран.",14,muted))
+        if(ids.isEmpty())wide(c,label("Добавьте Quantix на главный экран.",14,muted))
         for((i,id) in ids.withIndex()){
             val row=horizontal();val kind=store.prefs.getString("mode_$id","portfolio")
             val selectedOnly=kind=="marked"||kind in setOf("portfolio","watch","all")&&!store.prefs.getBoolean("all_$id",true)
@@ -858,7 +858,7 @@ class MainActivity:AppCompatActivity(){
         val save=button("Сохранить"){val limit=threshold.text.toString().toIntOrNull()?.takeIf{it in 1..100}?:10;store.prefs.edit().putBoolean("alerts",alerts.isChecked).putString("alert_scope",source).putInt("alert_threshold",limit).putBoolean("economy",economy.isChecked).putBoolean("auto",auto.isChecked).putBoolean("leaders",market.isChecked).putBoolean("theme",theme.isChecked).putBoolean("compact",dense.isChecked).putLong("interval",minutes).apply();if(alerts.isChecked&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),301);Refresh.schedule(this,true);if(auto.isChecked)Refresh.now(this);d.dismiss();animatePage=true;render()};fillButton(save,accent);val saveTint=if(dark)bg else Color.WHITE;save.setTextColor(saveTint);textIcon(save,R.drawable.lucide_check,saveTint);weight(footer,save);wide(c,footer,0)
     }
     private fun importFile(){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),101)}
-    private fun exportFile(){startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"StockDay_${mode}.csv"),102)}
+    private fun exportFile(){startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Quantix_${mode}.csv"),102)}
     @Deprecated("Activity result") override fun onActivityResult(req:Int,result:Int,data:Intent?){super.onActivityResult(req,result,data);if(result!=RESULT_OK)return;val uri=data?.data?:return;val kind=if(mode=="portfolio")"portfolio" else "watch"
         runCatching{if(req==101){val raw=contentResolver.openInputStream(uri)?.use{stream->val b=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0;while(true){val n=stream.read(buffer);if(n<0)break;total+=n;require(total<=2*1024*1024){"Файл больше 2 МБ"};b.write(buffer,0,n)};b.toString("UTF-8")}?:error("Файл не открыт");val items=store.parseImport(raw,kind);require(items.isNotEmpty()){ "Нет распознанных тикеров" };val count=store.importAssets(items);val goals=targetBook.importWindows(raw);StockWidget.updateAll(this);Refresh.now(this);val(d,c)=modal("Импорт завершён");wide(c,label("Распознано: ${items.size}\nНовых позиций: $count\nИмпортировано ценовых целей: $goals\nДубликаты объединены по списку и тикеру.",16,fg),14);wide(c,button("OK"){d.dismiss();render()},2)}else if(req==102){val items=store.assets().filter{mode=="all"||it.list==mode};contentResolver.openOutputStream(uri,"wt")?.use{it.write(Core.exportCsv(items).toByteArray(Charsets.UTF_8))}?:error("Файл недоступен");Toast.makeText(this,"Экспорт завершён",Toast.LENGTH_SHORT).show()}}.onFailure{val(d,c)=modal("Ошибка файла");c.addView(label(it.message?:"Не удалось обработать файл",14,red));wide(c,button("OK"){d.dismiss()})}}
     private class Spark(context:android.content.Context,private val points:List<Double>,private val lineColor:Int,private val selection:((Int,Double)->Unit)?=null):View(context){

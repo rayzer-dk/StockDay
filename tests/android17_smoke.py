@@ -60,7 +60,7 @@ assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.it
 nodes=list(tree.iter("node"))
 assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("class")=="android.widget.ImageView" for n in nodes), "Rising marker missing"
 assert not any(n.attrib.get("content-desc","").startswith("Цель TEST01:") for n in nodes), "Untracked row has a marker"
-brand=next(n for n in nodes if n.attrib.get("text")=="StockDay")
+brand=next(n for n in nodes if n.attrib.get("text")=="Quantix")
 refresh=next(n for n in nodes if n.attrib.get("content-desc")=="Обновить котировки")
 def height(n):
     bounds=list(map(int,re.findall(r"\d+",n.attrib["bounds"])))

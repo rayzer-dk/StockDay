@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Quantix</string>
+    <string name="widget_add_stocks">Добавьте акции в Quantix</string>
+</resources>

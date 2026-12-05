@@ -17,4 +17,4 @@ for version in (26,33):
     if version==33: assert icon.find("monochrome") is not None
 app=ET.parse(root/"AndroidManifest.xml").find("application")
 assert app.get(ns+"icon")==app.get(ns+"roundIcon")=="@mipmap/ic_stockday"
-print("StockDay launcher and financial icon consistency checks passed")
+print("Quantix launcher and financial icon consistency checks passed")

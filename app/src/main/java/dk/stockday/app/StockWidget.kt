@@ -58,7 +58,7 @@ class StockWidget:AppWidgetProvider(){
             val hint=when{status=="Обновление…"->" · обновление";stale&&shown.isNotEmpty()->" · устарели";status.contains("недоступ")->" · ошибка";else->""}
             rv.setTextViewText(R.id.widget_time,stamp+hint)
             rv.setViewVisibility(R.id.widget_empty,if(shown.isEmpty())View.VISIBLE else View.GONE)
-            rv.setTextViewText(R.id.widget_empty,if(mode in setOf("gainers","losers"))"Нет данных рынка" else if(mode=="marked"||!p.getBoolean("all_$id",true))"Нет отмеченных акций" else "Добавьте акции в StockDay")
+            rv.setTextViewText(R.id.widget_empty,if(mode in setOf("gainers","losers"))"Нет данных рынка" else if(mode=="marked"||!p.getBoolean("all_$id",true))"Нет отмеченных акций" else c.getString(R.string.widget_add_stocks))
             fun activity(symbol:String?=null,request:Int=id):PendingIntent {val i=Intent(c,MainActivity::class.java).setData(android.net.Uri.Builder().scheme("stockday").authority("widget").appendPath(id.toString()).appendPath(symbol?:"list").build()).putExtra("mode",WidgetRows.appMode(mode)).putExtra("symbol",symbol).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP);return PendingIntent.getActivity(c,request,i,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)}
             rv.setOnClickPendingIntent(R.id.widget_root,activity());rv.setOnClickPendingIntent(R.id.widget_empty,activity());rv.setOnClickPendingIntent(R.id.widget_time,activity())
             val adapter=Intent(c,StockWidgetRowsService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)

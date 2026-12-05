@@ -58,7 +58,7 @@ object PriceAlerts {
             if(hits.size>entries.size)style.setSummaryText("Всего: "+hits.size)
             val first=entries.first().first
             val summary=NotificationCompat.Builder(c,"price_moves").setSmallIcon(R.drawable.lucide_chart)
-                .setContentTitle("StockDay · движение акций").setContentText(line(first)).setStyle(style)
+                .setContentTitle("Quantix · движение акций").setContentText(line(first)).setStyle(style)
                 .setContentIntent(intent(first)).setGroup(group).setGroupSummary(true).setOnlyAlertOnce(true).setAutoCancel(true)
             nm.notify("move:summary",901,summary.build())
         }
