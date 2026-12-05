@@ -2,6 +2,9 @@ package dk.stockday.app
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.Process
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,11 +22,27 @@ class WidgetTargetInstrumentation : Instrumentation() {
     }
 
     override fun onStart() {
-        val result = runCatching { verifyRows() }
+        val result = runCatching { verifyPickerPreview(); verifyRows() }
         val report = Bundle()
         report.putString("stream", result.exceptionOrNull()?.stackTraceToString()
-            ?: "Widget target rows OK: above, below, pending, hidden, stale, removed, centered amber dark/light")
+            ?: "Widget target rows OK: above, below, pending, hidden, stale, removed, centered amber dark/light; square picker preview")
         finish(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
+    }
+
+    private fun verifyPickerPreview() {
+        val c = targetContext
+        val component = ComponentName(c, StockWidget::class.java)
+        val info = AppWidgetManager.getInstance(c)
+            .getInstalledProvidersForPackage(c.packageName, Process.myUserHandle())
+            .single { it.provider == component }
+        check(info.previewImage == R.drawable.stock_widget_picker_preview && info.previewImage != info.icon) {
+            "The widget picker must get the demo image, not the launcher icon"
+        }
+        check(info.initialLayout == R.layout.stock_widget) { "The live widget layout changed" }
+        val preview = checkNotNull(info.loadPreviewImage(c, c.resources.displayMetrics.densityDpi))
+        check(preview.intrinsicWidth == preview.intrinsicHeight && preview.intrinsicWidth > 0) {
+            "The launcher preview must be square"
+        }
     }
 
     private fun verifyRows() {
