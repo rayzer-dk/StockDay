@@ -58,7 +58,7 @@ tree = dump()
 assert any(n.attrib.get("text")=="TEST01" for n in tree.iter("node")), "Seeded portfolio not rendered"
 assert any(n.attrib.get("content-desc")=="Тренд: рост" for n in tree.iter("node")), "Compact trend icon not rendered"
 nodes=list(tree.iter("node"))
-assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("text")=="↑" for n in nodes), "Rising marker missing"
+assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("class")=="android.widget.ImageView" for n in nodes), "Rising marker missing"
 assert not any(n.attrib.get("content-desc","").startswith("Цель TEST01:") for n in nodes), "Untracked row has a marker"
 brand=next(n for n in nodes if n.attrib.get("text")=="StockDay")
 refresh=next(n for n in nodes if n.attrib.get("content-desc")=="Обновить котировки")
@@ -156,8 +156,8 @@ assert any("TEST01" in n.attrib.get("text","") and "↓" in n.attrib.get("text",
 (out/"price-targets.png").write_bytes(adb("exec-out","screencap","-p"))
 tap_desc("Закрыть")
 portfolio = list(dump().iter("node"))
-assert any(n.attrib.get("content-desc")=="Цель TEST01: ниже, 11.00 USD" and n.attrib.get("text")=="↓" for n in portfolio), "New lower marker did not refresh"
-assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("text")=="↑" for n in portfolio), "Rising marker disappeared"
+assert any(n.attrib.get("content-desc")=="Цель TEST01: ниже, 11.00 USD" and n.attrib.get("class")=="android.widget.ImageView" for n in portfolio), "New lower marker did not refresh"
+assert any(n.attrib.get("content-desc")=="Цель TEST02: выше, 15.00 USD" and n.attrib.get("class")=="android.widget.ImageView" for n in portfolio), "Rising marker disappeared"
 assert not any(n.attrib.get("content-desc","").startswith("Цель TEST03:") for n in portfolio), "Plain row got the marker of another row"
 target_node=next(n for n in portfolio if n.attrib.get("content-desc")=="Цель TEST01: ниже, 11.00 USD")
 ticker_node=next(n for n in portfolio if n.attrib.get("text")=="TEST01")
@@ -194,7 +194,7 @@ for route,symbol,mode in [("price-move","TEST40","watch"),("price-target","TEST0
     assert any(n.attrib.get("content-desc")=="Из уведомления: "+symbol for n in tree.iter("node")), "Notification did not reveal "+symbol
     if route=="price-move":
         assert any(n.attrib.get("content-desc")=="Цель TEST40: направление ещё не определено, 15.00 USD"
-            and n.attrib.get("text")=="•" for n in tree.iter("node")), "Unarmed watchlist marker missing"
+            and n.attrib.get("class")=="android.widget.ImageView" for n in tree.iter("node")), "Unarmed watchlist marker missing"
     (out/f"{route}-highlight.png").write_bytes(adb("exec-out","screencap","-p"))
 record("memory.txt","shell","dumpsys","meminfo",pkg)
 record("graphics.txt","shell","dumpsys","gfxinfo",pkg)
