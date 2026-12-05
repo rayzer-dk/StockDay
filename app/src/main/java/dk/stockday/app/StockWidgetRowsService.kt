@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -60,8 +61,9 @@ class StockWidgetRowsService:RemoteViewsService(){
             return RemoteViews(context.packageName,R.layout.stock_widget_row).apply{
                 setTextViewText(R.id.widget_symbol,row.first+(if(stale)" ·" else ""))
                 setViewVisibility(R.id.widget_target,if(target==null)View.INVISIBLE else View.VISIBLE)
-                setTextViewText(R.id.widget_target,target?.glyph.orEmpty())
-                setTextColor(R.id.widget_target,if(dark)0xFFFFC65A.toInt() else 0xFF805100.toInt())
+                setImageViewIcon(R.id.widget_target,target?.let{
+                    Icon.createWithResource(context,PriceTargetIcon.res(it.direction)).setTint(PriceTargetIcon.tint(dark))
+                })
                 setContentDescription(R.id.widget_target,target?.let{"Цель: ${it.directionLabel}"}.orEmpty())
                 setTextViewText(R.id.widget_price,Format.money(q?.price)+" "+q?.currency.orEmpty())
                 setTextViewText(R.id.widget_change,direction+Format.change(percent))

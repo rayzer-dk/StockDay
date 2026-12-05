@@ -325,9 +325,10 @@ class MainActivity:AppCompatActivity(){
         private val left=vertical()
         private fun single(size:Int,tint:Int,bold:Boolean=false)=label("",size,tint,bold).apply{includeFontPadding=false;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
         private val ticker=single(15,fg,true)
-        private val targetTint=if(dark)0xFFFFC65A.toInt() else 0xFF805100.toInt()
-        private val targetMark=single(15,targetTint,true).apply{
-            gravity=Gravity.CENTER
+        private val targetTint=PriceTargetIcon.tint(dark)
+        private val targetMark=ImageView(this@MainActivity).apply{
+            scaleType=ImageView.ScaleType.CENTER
+            imageTintList=ColorStateList.valueOf(targetTint)
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
             visibility=View.INVISIBLE
             background=GradientDrawable().apply{
@@ -341,6 +342,7 @@ class MainActivity:AppCompatActivity(){
         private val quantity=single(11,muted)
         private val purchaseIcon=ImageView(this@MainActivity).apply{scaleType=ImageView.ScaleType.CENTER_INSIDE;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
         private val purchase=single(11,green,true).apply{setAutoSizeTextTypeUniformWithConfiguration(9,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)}
+        private var targetIconRes=0
         private val trend=ImageView(this@MainActivity).apply{scaleType=ImageView.ScaleType.CENTER_INSIDE}
         private val right=vertical().apply{gravity=Gravity.END}
         private val price=single(15,fg,true).apply{gravity=Gravity.END}
@@ -406,12 +408,15 @@ class MainActivity:AppCompatActivity(){
             val marker=item.marker
             val markerVisibility=if(marker==null)View.INVISIBLE else View.VISIBLE
             if(targetMark.visibility!=markerVisibility)targetMark.visibility=markerVisibility
+            val iconRes=marker?.let{PriceTargetIcon.res(it.direction)}?:0
+            if(targetIconRes!=iconRes){
+                targetIconRes=iconRes
+                targetMark.setImageResource(iconRes)
+            }
             if(marker!=null){
-                text(targetMark,marker.glyph)
                 val value=(Format.money(marker.level)+" "+marker.currency).trim()
                 desc(targetMark,"Цель $symbol: ${marker.directionLabel}, $value")
             }else{
-                text(targetMark,"")
                 targetMark.contentDescription=null
             }
             val percent=q?.percent;val color=changeColor(percent)

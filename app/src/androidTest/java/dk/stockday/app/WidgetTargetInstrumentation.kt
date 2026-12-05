@@ -2,10 +2,15 @@ package dk.stockday.app
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.ImageView
+import kotlin.math.abs
 
 class WidgetTargetInstrumentation : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
@@ -70,13 +75,12 @@ class WidgetTargetInstrumentation : Instrumentation() {
                     check(ticker.endsWith(" ·")) { "Stale quote indicator disappeared: $ticker" }
                     val symbol = ticker.removeSuffix(" ·")
                     val glyph = expected.getValue(symbol)
-                    val marker = view.findViewById<TextView>(R.id.widget_target)
-                    check(marker.text.toString() == glyph) { "Wrong target marker for $symbol" }
+                    val marker = view.findViewById<ImageView>(R.id.widget_target)
+                    if (glyph.isNotEmpty()) verifyMarkerPixels(marker, glyph, dark)
                     check(marker.visibility == if (glyph.isEmpty()) View.INVISIBLE else View.VISIBLE)
                     val price = view.findViewById<TextView>(R.id.widget_price)
                     check(tickerView.right <= marker.left && marker.right <= price.left)
                     check((marker.left + marker.right) / 2.0 / width in 0.30..0.54)
-                    check(marker.currentTextColor == if (dark) 0xFFFFC65A.toInt() else 0xFF805100.toInt())
                     check(marker.contentDescription.isNullOrEmpty() == glyph.isEmpty())
                     check(view.findViewById<TextView>(R.id.widget_change).text.startsWith("↓ "))
                     seen.add(symbol)
@@ -85,5 +89,34 @@ class WidgetTargetInstrumentation : Instrumentation() {
         }
         failure[0]?.let { throw it }
         check(seen == expected.keys)
+    }
+
+    private fun verifyMarkerPixels(marker: ImageView, glyph: String, dark: Boolean) {
+        val bitmap = Bitmap.createBitmap(marker.width, marker.height, Bitmap.Config.ARGB_8888)
+        try {
+            marker.draw(Canvas(bitmap))
+            val pixels = (0 until bitmap.height).flatMap { y ->
+                (0 until bitmap.width).mapNotNull { x ->
+                    (x to y).takeIf { Color.alpha(bitmap.getPixel(x,y)) >= 120 }
+                }
+            }
+            check(pixels.isNotEmpty()) { "Target marker is blank" }
+            val left = pixels.minOf { it.first }; val right = pixels.maxOf { it.first }
+            val top = pixels.minOf { it.second }; val bottom = pixels.maxOf { it.second }
+            check(abs(left + right + 1 - marker.width) <= 2 &&
+                abs(top + bottom + 1 - marker.height) <= 2) { "Target marker is off center: $glyph" }
+            val tint = if(dark) 0xFFFFC65A.toInt() else 0xFF805100.toInt()
+            check(pixels.any { (x,y) -> bitmap.getPixel(x,y) == tint }) { "Wrong target color" }
+            val centerY = (top + bottom) / 2.0
+            val topPixels = pixels.count { it.second < centerY }
+            val bottomPixels = pixels.count { it.second > centerY }
+            when(glyph) {
+                "↑" -> check(topPixels > bottomPixels) { "Expected upward arrow" }
+                "↓" -> check(bottomPixels > topPixels) { "Expected downward arrow" }
+                "•" -> check(abs((right-left) - (bottom-top)) <= 2) { "Expected centered dot" }
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 }

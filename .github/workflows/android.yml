@@ -1,5 +1,5 @@
 name: StockDay Android
-# Version 0.3.8: centered amber price-target arrows on cards and widget.
+# Version 0.3.9: optically centered price-target vector icons.
 on:
   workflow_dispatch:
   push:
@@ -37,13 +37,13 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='29' versionName='0.3.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='30' versionName='0.3.9'"
           mkdir -p dist
-          cp "$APK" dist/StockDay_Android_v0.3.8.apk
-          cd dist && sha256sum StockDay_Android_v0.3.8.apk > SHA256SUMS.txt
+          cp "$APK" dist/StockDay_Android_v0.3.9.apk
+          cd dist && sha256sum StockDay_Android_v0.3.9.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: StockDay_Android_v0.3.8_APK
+          name: StockDay_Android_v0.3.9_APK
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: StockDay_Android_v0.3.8_APK
+          name: StockDay_Android_v0.3.9_APK
           path: dist
       - uses: actions/download-artifact@v4
         with:
@@ -122,7 +122,7 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
           adb shell input keyevent 82
-          adb install -r dist/StockDay_Android_v0.3.8.apk
+          adb install -r dist/StockDay_Android_v0.3.9.apk
           if [ "$API" = 36 ]; then
             adb shell wm size 720x1440
             adb shell wm density 360
@@ -133,7 +133,7 @@ jobs:
           adb shell pm clear dk.stockday.app
           python3 tests/android17_smoke.py
           if [ "$API" = 35 ]; then
-            python3 tests/scroll_benchmark.py dist/StockDay_Android_v0.3.8.apk
+            python3 tests/scroll_benchmark.py dist/StockDay_Android_v0.3.9.apk
           fi
       - uses: actions/upload-artifact@v4
         if: always()
@@ -143,7 +143,7 @@ jobs:
 
   publish:
     needs: [build, android-smoke]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/android/v0.3.8'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/android/v0.3.9'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: StockDay_Android_v0.3.8_APK
+          name: StockDay_Android_v0.3.9_APK
           path: dist
       - name: Publish tested APK
         env:
@@ -159,8 +159,8 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
-          if gh release view android-v0.3.8 >/dev/null 2>&1; then
+          if gh release view android-v0.3.9 >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite"
             exit 1
           fi
-          gh release create android-v0.3.8 StockDay_Android_v0.3.8.apk SHA256SUMS.txt --target "${GITHUB_SHA}" --title "StockDay Android 0.3.8" --notes "Personal price targets, trigger history, company news and completed-session technical analysis. Debug-signed APK; Android 35/36 smoke tests required. Android 37 tested only when SDK image available."
+          gh release create android-v0.3.9 StockDay_Android_v0.3.9.apk SHA256SUMS.txt --target "${GITHUB_SHA}" --title "StockDay Android 0.3.9" --notes "Personal price targets, trigger history, company news and completed-session technical analysis. Debug-signed APK; Android 35/36 smoke tests required. Android 37 tested only when SDK image available."
