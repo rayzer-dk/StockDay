@@ -1,0 +1,43 @@
+name: Quantix Android candidate QA
+on:
+  push:
+    branches: ['qa/quantix-android-0.4.2']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quantix-android-candidate-qa
+  cancel-in-progress: true
+
+jobs:
+  verify-source:
+    if: github.ref == 'refs/heads/qa/quantix-android-0.4.2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt" ]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      # No install, live provider requests, debug APK generation, signing or upload.
+      - name: Fixture unit tests, lint, unsigned compile
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+      - name: Verify icons, package and version
+        run: |
+          python3 tests/icon_resources.py
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -f "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='dk.stockday.app' versionCode='33' versionName='0.4.2'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -Fx "application-label:'Quantix'"

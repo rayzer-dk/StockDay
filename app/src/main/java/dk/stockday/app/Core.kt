@@ -23,7 +23,7 @@ object Core {
         }
         return out.values.toList()
     }
-    fun stale(fetched:Long, now:Long, intervalMinutes:Long):Boolean = fetched <= 0L || now - fetched > intervalMinutes.coerceIn(15,1440) * 120_000L
+    fun stale(fetched:Long, now:Long, intervalMinutes:Long):Boolean = fetched <= 0L || fetched > now || now - fetched > intervalMinutes.coerceIn(15,1440) * 120_000L
     fun refreshStatus(success:Int, failed:Int, stopped:Boolean):String = when {
         stopped -> "Обновление прервано"
         failed>0 && success>0 -> "Часть данных недоступна ($failed)"
@@ -33,8 +33,21 @@ object Core {
     }
     fun pnl(asset: Asset, quote: Quote): Double? = if(asset.currency.isNotBlank() && !asset.currency.equals(quote.currency,true)) null else asset.shares?.takeIf { it.isFinite() && it >= 0 }?.let { n -> asset.cost?.takeIf { it.isFinite() && it >= 0 }?.let { c -> (quote.price-c)*n } }?.takeIf { it.isFinite() }
     fun csvRows(input: String): List<List<String>> {
-        val text=input.removePrefix("\uFEFF"); val first=text.lineSequence().firstOrNull().orEmpty()
-        val sep=if (first.count { it==';' } > first.count { it==',' }) ';' else ','
+        val text=input.removePrefix("\uFEFF")
+        // Inspect only the first nonblank logical record, ignoring quoted punctuation.
+        // A company name may contain more semicolons than the actual delimiter.
+        var commas=0;var semicolons=0;var inQuotes=false
+        val probe=text.trimStart()
+        var j=0
+        while(j<probe.length){
+            val c=probe[j++]
+            if(c=='"'&&inQuotes&&j<probe.length&&probe[j]=='"'){j++;continue}
+            if(c=='"'){inQuotes=!inQuotes;continue}
+            if(inQuotes)continue
+            if(c=='\n'||c=='\r')break
+            if(c==',')commas++ else if(c==';')semicolons++
+        }
+        val sep=if(semicolons>commas) ';' else ','
         val rows=mutableListOf<List<String>>(); var row=mutableListOf<String>(); val cell=StringBuilder(); var quoted=false; var i=0
         while(i<text.length){ val c=text[i++]
             when {

@@ -11,4 +11,14 @@ class CoreTest {
  @Test fun partialRefresh(){assertEquals("Часть данных недоступна (2)",Core.refreshStatus(1,2,false));assertEquals("Источник недоступен",Core.refreshStatus(0,2,false))}
 
     @org.junit.Test fun windowsBuyAndCurrency(){val x=Core.parseCsv("symbol,quantity,buy,currency\nABC,2,10,USD","portfolio").single();org.junit.Assert.assertEquals(10.0,x.cost!!,0.0);org.junit.Assert.assertEquals("USD",x.currency);org.junit.Assert.assertNull(Core.pnl(x,Quote("ABC","",12.0,10.0,"EUR",1,1)));org.junit.Assert.assertEquals(4.0,Core.pnl(x,Quote("ABC","",12.0,10.0,"USD",1,1))!!,0.0)}
+    @Test fun csvDelimiterIgnoresQuotedPunctuation(){
+        val rows=Core.parseCsv("ABC,\"Company; division; office\"\nDEF,Delta", "watch")
+        assertEquals(listOf("ABC","DEF"),rows.map{it.symbol})
+        assertEquals("Company; division; office",rows.first().name)
+        val semi=Core.parseCsv("ABC;\"Company, division, office\"\nDEF;Delta","watch")
+        assertEquals("Company, division, office",semi.first().name)
+    }
+    @Test fun futureFetchedTimeIsStale(){
+        assertTrue(Core.stale(2_000_000,1_000_000,15))
+    }
 }
